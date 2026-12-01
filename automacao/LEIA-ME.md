@@ -27,6 +27,12 @@ Se um arquivo não for reconhecido, ele vai para a subpasta **Com erro** e nada 
 - O vendedor de cada item vem da nota (abas Sem Imposto e histórico). Se a nota não for encontrada, usa o último vendedor do cliente.
 - Registra cada importação na aba **Log de importação**.
 
+## Virada de mês (aba Vendas)
+
+Quando chega o primeiro relatório do mês novo, o robô copia o bloco do mês anterior para baixo com as fórmulas do mês novo
+(dia 31 quando houver; metas da aba "Metas do painel") e congela o bloco que fechou em valores. Assim o mês fechado e a
+Corridinha daquele mês não zeram quando as abas Sem Imposto recebem o mês novo. Manual: `virarMesVendas(ano, mes)` no editor.
+
 ## Histórico (meses fechados)
 
 Relatórios de meses que já fecharam (ex.: o ano de 2025 inteiro) **não mexem nas abas do mês**:
