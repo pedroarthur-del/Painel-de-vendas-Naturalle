@@ -536,20 +536,10 @@ function virarMesVendas(ano, mes) {
   const orig = sh.getRange(r0, 1, h, nc), dest = sh.getRange(destino, 1, h, nc);
   orig.copyTo(dest); // fórmulas e formatos (as referências de linha andam junto)
   sh.setRowHeights(destino, h, sh.getRowHeight(r0 + 2));
-  // fórmulas: data do mês novo
-  const f = dest.getFormulas();
-  const deData = new RegExp('DATE\\(' + pa + ',\\s*' + pm + ',', 'g'), paraData = 'DATE(' + ano + ',' + mes + ',';
+  // fórmulas: data do mês novo; nas colunas de dia, o dia é o da coluna (B = 1 … AF = 31)
+  const f = dest.getFormulas(), lin = dest.getValues();
   const dias = new Date(ano, mes, 0).getDate(), diasAnt = new Date(pa, pm, 0).getDate();
-  for (let i = 0; i < h; i++) for (let j = 0; j < nc; j++) if (f[i][j]) f[i][j] = f[i][j].replace(deData, paraData);
-  // colunas dos dias: B (2) até a 32ª coluna (dia 31); completa/limpa conforme o tamanho do mês
-  const lin = dest.getValues();
-  for (let i = 0; i < h; i++) {
-    const nome = String(lin[i][0]).trim().toUpperCase();
-    if (nome === 'VENDEDOR') { for (let d = 1; d <= 31; d++) lin[i][d] = d <= dias ? d : ''; continue; }
-    const base = f[i][diasAnt]; // fórmula do último dia do mês anterior
-    for (let d = diasAnt + 1; d <= 31; d++) f[i][d] = (d <= dias && base) ? base.replace(new RegExp('DATE\\(' + ano + ',' + mes + ',\\s*' + diasAnt + '\\)'), 'DATE(' + ano + ',' + mes + ',' + d + ')') : '';
-    if (dias < diasAnt) for (let d = dias + 1; d <= diasAnt; d++) f[i][d] = '';
-  }
+  ajustarDatasBloco_(f, lin, ano, mes, dias, diasAnt);
   // grava: onde tem fórmula, fórmula; senão o valor (cabeçalho, nomes, metas)
   const metas = {}; try { const mt = ss.getSheetByName('Metas do painel'); if (mt && mt.getLastRow() > 1) mt.getRange(2, 1, mt.getLastRow() - 1, 5).getValues().forEach(r => { if (Number(r[0]) === ano && Number(r[1]) === mes && r[3] && r[4] !== '') metas[String(r[3]).trim().toUpperCase()] = Number(r[4]); }); } catch (e) {}
   const hdr = dest.getDisplayValues()[1] || [], cMeta = hdr.findIndex(x => /^META$/i.test(String(x).trim()));
@@ -563,4 +553,30 @@ function virarMesVendas(ano, mes) {
   log_([new Date(), '(virada de mês)', 'Aba Vendas', '', rot(ano, mes), h, 'ok: ' + MESES_NOME[pm - 1].toLowerCase() + ' congelado em valores, ' + MESES_NOME[mes - 1].toLowerCase() + ' aberto']);
   return true;
 }
-function virarParaDezembro2026() { return virarMesVendas(2026, 12); }
+
+const RE_DATA_ = /(DATE|DATA)\((\d{4})\s*([,;])\s*(\d{1,2})\s*[,;]\s*(\d{1,2})\)/g;
+function ajustarDatasBloco_(f, lin, ano, mes, dias, diasAnt) {
+  for (let i = 0; i < f.length; i++) {
+    const nome = String(lin[i][0]).trim().toUpperCase();
+    if (nome === 'VENDEDOR' || /^PER[IÍ]ODO/.test(nome)) { if (nome === 'VENDEDOR') for (let d = 1; d <= 31; d++) lin[i][d] = d <= dias ? d : ''; continue; }
+    const modelo = f[i][Math.min(diasAnt, 31)] || f[i][1];
+    for (let j = 0; j < f[i].length; j++) {
+      if (j >= 1 && j <= 31) { // coluna de dia
+        if (!modelo || !/(DATE|DATA)\(/.test(modelo)) continue;
+        f[i][j] = j <= dias ? modelo.replace(RE_DATA_, (m0, fn, a, sep) => fn + '(' + ano + sep + mes + sep + j + ')') : '';
+        if (j > dias) lin[i][j] = '';
+      } else if (f[i][j]) f[i][j] = f[i][j].replace(RE_DATA_, (m0, fn, a, sep, m, d) => fn + '(' + ano + sep + mes + sep + d + ')');
+    }
+  }
+}
+/* conserto do bloco de dezembro/2026 (a 1ª virada trocou só o rótulo) */
+function corrigirBlocoDezembro2026() {
+  const sh = SpreadsheetApp.getActive().getSheetByName('Vendas');
+  const col = sh.getRange(1, 1, sh.getLastRow(), 1).getDisplayValues().map(r => String(r[0]).trim());
+  const r0 = col.findIndex(v => v.indexOf('PERÍODO: DEZEMBRO/2026') === 0) + 1; if (!r0) throw new Error('bloco de dezembro não encontrado');
+  let r1 = r0; while (r1 < col.length && col[r1 - 1].indexOf('TOTAL GERAL') !== 0) r1++;
+  const rg = sh.getRange(r0, 1, r1 - r0 + 1, sh.getLastColumn()), f = rg.getFormulas(), lin = rg.getValues();
+  ajustarDatasBloco_(f, lin, 2026, 12, 31, 30);
+  rg.setValues(lin.map((r, i) => r.map((v, j) => f[i][j] ? f[i][j] : v)));
+  console.log('Dezembro corrigido: ' + (r1 - r0 + 1) + ' linhas; ex.: ' + f[2][1]);
+}
