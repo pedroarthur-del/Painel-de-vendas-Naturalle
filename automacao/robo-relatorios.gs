@@ -93,6 +93,8 @@ function processarPasta() {
     if (hist.length) importarHistoricos_(ss, hist, ok, ruim);
     lidos.length = 0; atuais.forEach(l => lidos.push(l));
     // 2) guarda no histórico as notas que estão nas abas antes de trocar (protege a virada do mês)
+    // virada de mês: antes de trocar as abas pelo mês novo, congela o bloco do mês que fechou e abre o do novo na aba Vendas
+    lidos.filter(l => l.c.tipo === 'DOCUMENTO' && l.c.min).forEach(l => { try { virarMesVendas(Math.floor(l.c.min / 10000), Math.floor(l.c.min / 100) % 100); } catch (e) { console.error('virada', e); } });
     ['NATURALLE', 'SELECTO'].forEach(m => { if (lidos.some(l => l.c.marca === m && l.c.tipo !== 'ITENS')) guardarHistorico_(ss, m); });
     // 3) grava: vendedor antes de documento (o documento busca o vendedor), itens por último
     const ordem = { VENDEDOR: 1, DOCUMENTO: 2, ITENS: 3 };
@@ -515,3 +517,50 @@ function revisarNomesHistorico() {
   console.log('Nomes revistos: ' + n);
   if (typeof portalInvalidar === 'function') portalInvalidar();
 }
+
+/* ================= virada de mês na aba Vendas =================
+   A aba Vendas tem um bloco por mês ("PERÍODO: NOVEMBRO/2026"). O bloco do mês corrente soma as abas Sem Imposto por fórmula.
+   Quando chega o primeiro relatório de um mês novo: copia o bloco anterior para baixo (fórmulas com a data do mês novo,
+   dia 31 se houver, metas do mês novo da aba "Metas do painel") e congela o bloco anterior em valores. */
+const MESES_NOME = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
+function virarMesVendas(ano, mes) {
+  const ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('Vendas'); if (!sh) return false;
+  const rot = (a, m) => 'PERÍODO: ' + MESES_NOME[m - 1] + '/' + a;
+  const col = sh.getRange(1, 1, sh.getLastRow(), 1).getDisplayValues().map(r => String(r[0]).trim());
+  if (col.some(v => v.indexOf(rot(ano, mes)) === 0)) return false; // já existe
+  const pa = mes === 1 ? ano - 1 : ano, pm = mes === 1 ? 12 : mes - 1;
+  const r0 = col.findIndex(v => v.indexOf(rot(pa, pm)) === 0) + 1; if (!r0) { console.log('Vendas: bloco de ' + rot(pa, pm) + ' não encontrado'); return false; }
+  let r1 = r0; while (r1 < col.length && col[r1 - 1].indexOf('TOTAL GERAL') !== 0) r1++;
+  const h = r1 - r0 + 1, nc = sh.getLastColumn(), destino = r1 + 1;
+  if (sh.getMaxRows() < destino + h) sh.insertRowsAfter(sh.getMaxRows(), destino + h - sh.getMaxRows() + 5);
+  const orig = sh.getRange(r0, 1, h, nc), dest = sh.getRange(destino, 1, h, nc);
+  orig.copyTo(dest); // fórmulas e formatos (as referências de linha andam junto)
+  sh.setRowHeights(destino, h, sh.getRowHeight(r0 + 2));
+  // fórmulas: data do mês novo
+  const f = dest.getFormulas();
+  const deData = new RegExp('DATE\\(' + pa + ',\\s*' + pm + ',', 'g'), paraData = 'DATE(' + ano + ',' + mes + ',';
+  const dias = new Date(ano, mes, 0).getDate(), diasAnt = new Date(pa, pm, 0).getDate();
+  for (let i = 0; i < h; i++) for (let j = 0; j < nc; j++) if (f[i][j]) f[i][j] = f[i][j].replace(deData, paraData);
+  // colunas dos dias: B (2) até a 32ª coluna (dia 31); completa/limpa conforme o tamanho do mês
+  const lin = dest.getValues();
+  for (let i = 0; i < h; i++) {
+    const nome = String(lin[i][0]).trim().toUpperCase();
+    if (nome === 'VENDEDOR') { for (let d = 1; d <= 31; d++) lin[i][d] = d <= dias ? d : ''; continue; }
+    const base = f[i][diasAnt]; // fórmula do último dia do mês anterior
+    for (let d = diasAnt + 1; d <= 31; d++) f[i][d] = (d <= dias && base) ? base.replace(new RegExp('DATE\\(' + ano + ',' + mes + ',\\s*' + diasAnt + '\\)'), 'DATE(' + ano + ',' + mes + ',' + d + ')') : '';
+    if (dias < diasAnt) for (let d = dias + 1; d <= diasAnt; d++) f[i][d] = '';
+  }
+  // grava: onde tem fórmula, fórmula; senão o valor (cabeçalho, nomes, metas)
+  const metas = {}; try { const mt = ss.getSheetByName('Metas do painel'); if (mt && mt.getLastRow() > 1) mt.getRange(2, 1, mt.getLastRow() - 1, 5).getValues().forEach(r => { if (Number(r[0]) === ano && Number(r[1]) === mes && r[3] && r[4] !== '') metas[String(r[3]).trim().toUpperCase()] = Number(r[4]); }); } catch (e) {}
+  const hdr = dest.getDisplayValues()[1] || [], cMeta = hdr.findIndex(x => /^META$/i.test(String(x).trim()));
+  const saida = lin.map((r, i) => r.map((v, j) => f[i][j] ? f[i][j] : v));
+  saida[0][0] = rot(ano, mes);
+  if (cMeta > 0) for (let i = 2; i < h; i++) { const n = String(saida[i][0]).trim().toUpperCase(); if (!f[i][cMeta] && n && !/^TOTAL/.test(n)) saida[i][cMeta] = metas[n] != null ? metas[n] : ''; }
+  dest.setValues(saida);
+  // congela o mês que fechou (as abas Sem Imposto vão receber o mês novo)
+  orig.copyTo(orig, { contentsOnly: true });
+  SpreadsheetApp.flush();
+  log_([new Date(), '(virada de mês)', 'Aba Vendas', '', rot(ano, mes), h, 'ok: ' + MESES_NOME[pm - 1].toLowerCase() + ' congelado em valores, ' + MESES_NOME[mes - 1].toLowerCase() + ' aberto']);
+  return true;
+}
+function virarParaDezembro2026() { return virarMesVendas(2026, 12); }

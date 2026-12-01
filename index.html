@@ -2930,7 +2930,13 @@ function renderCampanha(){
     return;
   }
   const hoje=new Date(), atual=hoje.getFullYear()*12+hoje.getMonth()+1;
-  if(!campUI.mes){ const m=camp.meses.find(([a,mm])=>a*12+mm===atual) || camp.meses.filter(([a,mm])=>a*12+mm<atual).pop() || camp.meses[0]; campUI.mes=m[0]+'_'+m[1]; }
+  if(!campUI.mes){
+    // mês que acabou de virar e ainda sem venda lançada: abre no mês que fechou (com os cupons apurados)
+    const temVenda=(a,mm)=>(RECS_ALL||[]).some(r=>r.ano===a && r.mes===mm && r.venda>0);
+    let m=camp.meses.find(([a,mm])=>a*12+mm===atual);
+    const ant=camp.meses.filter(([a,mm])=>a*12+mm<atual).pop();
+    if(m && ant && !temVenda(m[0],m[1])) m=ant;
+    m=m||ant||camp.meses[0]; campUI.mes=m[0]+'_'+m[1]; }
   $('#campMes').hidden=false;
   $('#campMes').innerHTML=camp.meses.map(([a,m])=>`<button type="button" data-m="${a}_${m}" class="${campUI.mes===a+'_'+m?'on':''}">${MESES_L[m-1].replace(/^./,c=>c.toUpperCase())}</button>`).join('');
   campAll('#campMes button').forEach(b=>b.onclick=()=>{ campUI.mes=b.dataset.m; renderCampanha(); });
