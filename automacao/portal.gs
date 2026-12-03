@@ -242,7 +242,7 @@ function portalFiltrarVendas_(rows, ehMeu) {
 }
 function portalRemunDoVendedor_(rg, linhas) {
   const ind = {}; (linhas || []).forEach(l => { const k = portalNorm_(l); if (rg.individuais && rg.individuais[k]) ind[k] = rg.individuais[k]; });
-  return { publicada: true, vendedor: rg.vendedor, individuais: ind, observacao: rg.observacao || '' };
+  return { modelo: rg.modelo || 1, publicada: true, vendedor: rg.vendedor, individuais: ind, observacao: rg.observacao || '' };  // supervisor fica só na gestão
 }
 function portalGz_(o) { return Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(o), 'application/json', 'd.json')).getBytes()); }
 function portalCacheGravar_(chave, txt) {
@@ -365,10 +365,17 @@ function portalEquipeSenha_(p) {
   return { ok: true };
 }
 function portalRemunSalvar_(p) {
+  /* modelo 2 (dez/2026): % direto por faixa. Vendedores: faixa pela meta individual.
+     Supervisor: faixa pelo atingimento da equipe, com % de sorvete, picolé e representantes. */
   const r = p.regras || {}; const num = (x, a, b) => { const n = Number(x); return isFinite(n) && n >= a && n <= b ? n : 0; };
-  const faixas = (r.vendedor && r.vendedor.faixas || []).slice(0, 10).map(f => ({ de: num(f.de, 0, 1000), mult: num(f.mult, 0, 10) }));
+  const v = r.vendedor || {}, sp = r.supervisor || {};
+  const faixas = (v.faixas || []).slice(0, 10).map(f => ({ de: num(f.de, 0, 1000), pct: num(f.pct, 0, 100) }));
+  const sFaixas = (sp.faixas || []).slice(0, 10).map(f => ({ de: num(f.de, 0, 1000), sorvete: num(f.sorvete, 0, 100), equipe: num(f.equipe, 0, 100), rep: num(f.rep, 0, 100) }));
   const ind = {}; Object.keys(r.individuais || {}).slice(0, 40).forEach(k => { const x = r.individuais[k] || {}; ind[portalNorm_(k)] = { pct: num(x.pct, 0, 100), fixo: num(x.fixo, 0, 1e6) }; });
-  portalGravarJson_('PORTAL_REMUN', { publicada: !!r.publicada, vendedor: { pct: num(r.vendedor && r.vendedor.pct, 0, 100), fixo: num(r.vendedor && r.vendedor.fixo, 0, 1e6), bonusMeta: num(r.vendedor && r.vendedor.bonusMeta, 0, 1e6), faixas }, individuais: ind, observacao: String(r.observacao || '').slice(0, 400), em: new Date().toISOString() });
+  portalGravarJson_('PORTAL_REMUN', { modelo: 2, publicada: !!r.publicada,
+    vendedor: { fixo: num(v.fixo, 0, 1e6), bonusMeta: num(v.bonusMeta, 0, 1e6), faixas },
+    supervisor: { linhaPicole: String(sp.linhaPicole || 'RODRIGO').slice(0, 60), linhaSorvete: String(sp.linhaSorvete || 'RODRIGO SORVETES').slice(0, 60), sorveteNoAtingimento: !!sp.sorveteNoAtingimento, faixas: sFaixas },
+    individuais: ind, observacao: String(r.observacao || '').slice(0, 400), em: new Date().toISOString() });
   return { ok: true };
 }
 

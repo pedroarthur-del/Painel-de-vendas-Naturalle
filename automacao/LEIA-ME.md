@@ -78,3 +78,17 @@ A mensagem pronta para mandar no WhatsApp aparece na hora. O acesso é do númer
 - Encaminhamentos, atas e planejamento ficam no **Firebase** (ver `plataforma/LEIA-ME.md`). O portal só emite o passe (`fbToken`) com a chave guardada em `FB_SA`.
 
 **Ao mudar o código do portal:** cole o novo `portal.gs` no arquivo `portal` do projeto, salve, e Implantar → Gerenciar implantações → lápis → Versão: Nova versão → Implantar (o endereço continua o mesmo).
+
+## Remuneração (régua de 02/12/2026)
+
+Aba **Remuneração** (gestão): comissão de cada vendedor e do supervisor no mês escolhido, com planilha para baixar.
+
+| Quem | Regra |
+|---|---|
+| Vendedores da casa | Faturamento sem imposto × % da faixa da meta individual: até 80% → 0,5% · 80,01% a 89,99% → 1% · 90% a 99,99% → 1,2% · 100% ou mais → 1,5%. A faixa vale para toda a venda do mês. |
+| Representantes | Fora da régua. Só calculam com % individual cadastrado. |
+| Supervisor | Faixa pelo atingimento da equipe (só picolé ou picolé + sorvete, escolha no cadastro). Abaixo de 85%: 3% sorvete / 0,2% picolé / 0,2% representantes · 85% a 99,99%: 4% / 1,05% / 1% · 100% ou mais: 4,5% / 1,45% / 1,45%. O picolé vendido por ele entra com o % do picolé. |
+| Fora da base | Distribuidores, iFood e venda direta (Outros Canais). |
+
+A tela mostra as duas leituras da base do supervisor (só picolé e picolé + sorvete) lado a lado para conferência.
+Os percentuais são editáveis na própria tela e ficam no servidor. Ao mudar o `portal.gs`, publique nova versão antes de salvar as regras.
