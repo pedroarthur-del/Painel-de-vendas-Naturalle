@@ -78,6 +78,24 @@
     return recs;
   }
 
+  /* Rodrigo vende por 2 usuários do Questor (RODRIGO e RODRIGO SORVETES): na plataforma é um vendedor só,
+     com venda e meta somadas (mesma regra do painel, ver unificarRecs no index.html) */
+  const UNIFICA = { "RODRIGO SORVETES": "RODRIGO" };
+  function unificar(recs) {
+    const out = [], idx = {};
+    recs.forEach(r => {
+      const u = UNIFICA[tira(NORM(r.vendedor))];
+      const k = r.ano + "|" + r.mes + "|" + (u || tira(NORM(r.vendedor)));
+      if (!u && !Object.values(UNIFICA).includes(tira(NORM(r.vendedor)))) { out.push(r); return; }
+      let m = idx[k];
+      if (!m) { m = idx[k] = { ...r, vendedor: u || tira(NORM(r.vendedor)), grupo: GRUPO_CASA, venda: 0, meta: null, dias: r.dias ? [] : null }; out.push(m); }
+      m.venda += r.venda || 0;
+      if (r.meta > 0) m.meta = (m.meta || 0) + r.meta;
+      if (r.dias) { m.dias = m.dias || []; r.dias.forEach(d => { const x = m.dias.find(y => y.dia === d.dia); if (x) x.valor += d.valor; else m.dias.push({ dia: d.dia, valor: d.valor }); }); }
+    });
+    return out;
+  }
+
   /* ---------- cofre ---------- */
   const b64 = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
   const normSenha = v => String(v || "").trim().toUpperCase().replace(/\s+/g, "");
@@ -99,7 +117,7 @@
     emAndamento = (async () => {
       const r = await fetch(links.SHEET_CSV_URL + (links.SHEET_CSV_URL.includes("?") ? "&" : "?") + "t=" + Date.now(), { cache: "no-store", credentials: "omit" });
       if (!r.ok) throw new Error("A planilha respondeu " + r.status);
-      const recs = parseVendas(parseCSV(await r.text()));
+      const recs = unificar(parseVendas(parseCSV(await r.text())));
       if (!recs.length) throw new Error("Não encontrei blocos de período na aba Vendas.");
       cache = { recs, em: Date.now() };
       return cache;
@@ -131,7 +149,7 @@
       const recs = parseVendas((d.abas && d.abas.vendas) || []);
       if (!recs.length) throw new Error("Não encontrei blocos de período na aba Vendas.");
       (d.metas || []).forEach(m => { if (m.grupo === "__all" && m.vend !== "__all" && m.meta > 0) recs.forEach(r => { if (r.ano === m.ano && r.mes === m.mes && NORM(r.vendedor) === NORM(m.vend)) r.meta = m.meta; }); });
-      cacheApi = { recs, em: Date.now(), metas: d.metas || [] };
+      cacheApi = { recs: unificar(recs), em: Date.now(), metas: d.metas || [] };
       return cacheApi;
     })();
     try { return await andamentoApi; } finally { andamentoApi = null; }

@@ -1319,9 +1319,25 @@ const META_LS_KEY='naturalle_meta_overrides';
 function loadMetaOverrides(){ try{ const raw=localStorage.getItem(META_LS_KEY); return raw? JSON.parse(raw):{}; }catch(e){ return {}; } }
 let metaOverrides=loadMetaOverrides();
 function metaOverrideKey(ano,mes,grupo,vend){ return ano+'_'+mes+'_'+grupo+'_'+vend; }
-function getMetaOverride(ano,mes,grupo,vend){
+/* vendedor com 2 usuários no Questor: ver unificarRecs */
+const VEND_PARTES = {'RODRIGO':['RODRIGO','RODRIGO SORVETES']};           // [linha do picolé, linha dos sorvetes]
+const VEND_UNIFICA = {'RODRIGO SORVETES':'RODRIGO'};
+const vendK = v => stripAccents(NORM(v));
+const unificaVend = v => VEND_UNIFICA[vendK(v)] || v;
+function metaOverrideRaw(ano,mes,grupo,vend){
   const v=metaOverrides[metaOverrideKey(ano,mes,grupo,vend)];
   return (v!=null && v>0)? v : null;
+}
+/* vendedor unificado (ver VEND_PARTES): a meta é a soma das metas das linhas (editada ou da planilha) */
+function getMetaOverride(ano,mes,grupo,vend){
+  if(grupo==='__all' && VEND_PARTES[stripAccents(NORM(vend))]){
+    const r=(RECS_ALL||[]).find(x=>x.ano===ano && x.mes===mes && x.partes && x.vendedor===stripAccents(NORM(vend)));
+    if(r){ let t=0, editada=false;
+      r.partes.forEach(p=>{ const o=metaOverrideRaw(ano,mes,'__all',p.linha); if(o!=null){ editada=true; p.meta=o; } else p.meta=p.metaPlan; if(p.meta>0) t+=p.meta; });
+      r.meta = t>0 ? t : null;
+      return editada && t>0 ? t : null; }
+  }
+  return metaOverrideRaw(ano,mes,grupo,vend);
 }
 function saveMetaOverride(ano,mes,grupo,vend,valor){
   const key=metaOverrideKey(ano,mes,grupo,vend);
@@ -1378,6 +1394,49 @@ const state={ano:null, mes:null, grupo:'__all', vend:'__all', empresa:'__all'};
 /* a partir daqui a Equipe Comercial (Grupo 1 e 2) passou a ter abertura por marca nas abas Naturalle/Selecto;
    antes disso, só o grupo Outros Canais tem marca identificável (ver classifyGrupo/marca) */
 const EMPRESA_CUTOFF_IDX = chronIdx(2026,10);
+/* ---------- vendedor com 2 usuários no Questor ----------
+   Rodrigo (supervisor) vende pelos usuários RODRIGO e RODRIGO SORVETES. No painel é um vendedor só ("RODRIGO"): vendas,
+   notas, carteira e produtos somam as duas linhas. O que ele vendeu se divide por PRODUTO (aba Itens): Picolé × Sorvetes
+   (gelato, sorbet, pote 420g e demais). Metas continuam por linha: a da linha RODRIGO é a do picolé, a de RODRIGO SORVETES
+   a dos sorvetes; a meta dele é a soma. */
+/* (VEND_PARTES, VEND_UNIFICA, vendK e unificaVend ficam junto das metas, mais acima) */
+function unificarRecs(recs){
+  if(!recs) return recs;
+  const out=[], idx={};
+  recs.forEach(r=>{
+    const u=unificaVend(r.vendedor), uk=vendK(u);
+    if(!VEND_PARTES[uk]){ out.push(r); return; }
+    const k=r.ano+'|'+r.mes+'|'+uk;
+    let m=idx[k];
+    if(!m){ m=idx[k]={...r, vendedor:uk, grupo:classifyGrupo(uk,'Equipe Comercial'), marca:'-', venda:0, meta:null, semanas:[], dias:null, partes:[]}; out.push(m); }
+    m.partes.push({linha:vendK(r.vendedor), venda:r.venda||0, metaPlan:r.meta, meta:r.meta});
+    m.venda+=r.venda||0;
+    (r.semanas||[]).forEach((v,i)=>{ m.semanas[i]=(m.semanas[i]||0)+(v||0); });
+    if(r.dias){ m.dias=m.dias||[]; r.dias.forEach(d=>{ const x=m.dias.find(y=>y.dia===d.dia); if(x) x.valor+=d.valor; else m.dias.push({dia:d.dia, valor:d.valor}); }); }
+  });
+  out.forEach(m=>{ if(!m.partes) return;
+    const ordem=VEND_PARTES[vendK(m.vendedor)];
+    m.partes=ordem.map(l=>m.partes.filter(p=>p.linha===l).reduce((a,p)=>({linha:l, venda:a.venda+p.venda, metaPlan:(a.metaPlan||0)+(p.metaPlan||0)||null, meta:(a.meta||0)+(p.meta||0)||null}), {linha:l, venda:0, metaPlan:null, meta:null}));
+    if(m.dias) m.dias.sort((a,b)=>a.dia-b.dia);
+    const ms=m.partes.filter(p=>p.meta>0); m.meta=ms.length? sum(ms,p=>p.meta) : null;
+  });
+  return out;
+}
+/* divisão Picolé × Sorvetes de um registro unificado: proporção dos itens do mês aplicada ao faturamento da aba;
+   sem itens do mês, usa as linhas (RODRIGO = picolé, RODRIGO SORVETES = sorvetes) */
+function splitVendCat(r, marca){
+  const pp=r.partes||[], mP=(pp[0]||{}).meta||null, mS=(pp[1]||{}).meta||null;
+  const its=(PRODUTOS.itens||[]).filter(d=>d.vendedor===r.vendedor && d.ano===r.ano && d.mes===r.mes && (!marca || d.marca===marca));
+  const tot=sum(its,d=>d.valor), pic=sum(its.filter(d=>categoria(d.produto)==='Picolé'),d=>d.valor);
+  if(tot>0) return {pic:r.venda*pic/tot, sorv:r.venda*(1-pic/tot), metaPic:mP, metaSorv:mS, fonte:'itens'};
+  return {pic:(pp[0]||{}).venda||0, sorv:(pp[1]||{}).venda||0, metaPic:mP, metaSorv:mS, fonte:'linhas'};
+}
+const marcaDoFiltro = () => state.empresa==='naturalle'?'NATURALLE':state.empresa==='selecto'?'SELECTO':null;
+function splitHTML(sp){
+  if(!sp) return '';
+  return `<div style="font-size:11px;opacity:.75;margin-top:2px">Picolé ${BRL.format(sp.pic)} · Sorvetes ${BRL.format(sp.sorv)}</div>`;
+}
+
 /* ---------- conferência por empresa ----------
    As abas por empresa precisam fechar com as notas (abas Sem Imposto + histórico). Mês da empresa ausente, zerado ou
    com menos da metade das notas (ex.: a virada de mês não chegou na aba) é montado aqui a partir das notas, por
@@ -1581,7 +1640,7 @@ async function carregarDados(manual){
     const {recs,error} = parseVendasBlocks(rows);
     if(error){ showError(MODO_VENDEDOR() ? 'Ainda não há vendas suas lançadas na planilha. Fale com o supervisor.' : error); return; }
     if(!recs.length){ showError(MODO_VENDEDOR() ? 'Ainda não há vendas suas lançadas na planilha. Fale com o supervisor.' : 'A aba Vendas não retornou nenhum dado reconhecível.'); return; }
-    RECS_ALL=aplicarMetasNasLinhas(recs);
+    RECS_ALL=aplicarMetasNasLinhas(unificarRecs(recs));
 
     // abas por empresa e as abas de carteira/campanha/produtos são opcionais: se falharem, só elas avisam
     const [natRes, selRes] = await Promise.allSettled([
@@ -1591,8 +1650,8 @@ async function carregarDados(manual){
       carregarCorridinha(),
       carregarProdutos()
     ]);
-    RECS_NAT = natRes.status==='fulfilled' ? natRes.value : null;
-    RECS_SEL = selRes.status==='fulfilled' ? selRes.value : null;
+    RECS_NAT = natRes.status==='fulfilled' ? unificarRecs(natRes.value) : null;
+    RECS_SEL = selRes.status==='fulfilled' ? unificarRecs(selRes.value) : null;
     try{ curarEmpresas(); }catch(e){ console.error('conferência por empresa', e); }
 
     lastMeta={filename:'Google Sheets (ao vivo)', savedAt:Date.now()};
@@ -1643,7 +1702,7 @@ function readFileManual(file){
     const {recs,error}=parseVendasBlocks(rows);
     if(error){ showError(error); return; }
     if(!recs.length){ showError('A aba Vendas não tem linhas de dados reconhecíveis.'); return; }
-    RECS_ALL=recs; RECS_NAT=null; RECS_SEL=null; // fallback manual não traz as abas por empresa
+    RECS_ALL=aplicarMetasNasLinhas(unificarRecs(recs)); RECS_NAT=null; RECS_SEL=null; // fallback manual não traz as abas por empresa
     lastMeta={filename:file.name, savedAt:Date.now()};
     $('#fname').innerHTML='Arquivo anexado manualmente: <b>'+file.name+'</b>';
     $('#btnPDF').classList.remove('hidden');
@@ -1820,7 +1879,7 @@ function cartData(v){
   return null;
 }
 const cartInt = v => { const s=String(v??'').replace(/[^\d-]/g,''); return s? parseInt(s,10) : 0; };
-function cartVend(v){ const s=String(v??'').trim(); return (!s || s.startsWith('#')) ? 'SEM VENDEDOR' : s; }
+function cartVend(v){ const s=String(v??'').trim(); return (!s || s.startsWith('#')) ? 'SEM VENDEDOR' : unificaVend(s); }
 
 function parseSemImposto(rows, marca){
   const out=[];
@@ -3396,9 +3455,15 @@ function remunLinha(rgIn, r){
 /* supervisor: atingimento da equipe (picolé: vendedores da casa + o picolé dele + representantes) */
 function remunSupervisor(rgIn, linhas){
   const rg=remNormalizar(rgIn), s=rg.supervisor;
-  const ls=(linhas||[]).filter(r=>r.grupo!==GRUPO3_CANAIS), kP=remNK(s.linhaPicole), kS=remNK(s.linhaSorvete);
-  const sorv=ls.filter(r=>remNK(r.vendedor)===kS), picSup=ls.filter(r=>remNK(r.vendedor)===kP);
-  const reps=ls.filter(r=>r.grupo===GRUPO2_REP && remNK(r.vendedor)!==kS), vend=ls.filter(r=>r.grupo!==GRUPO2_REP && remNK(r.vendedor)!==kP && remNK(r.vendedor)!==kS);
+  const ls=(linhas||[]).filter(r=>r.grupo!==GRUPO3_CANAIS), kP=remNK(s.linhaPicole), kS=remNK(s.linhaSorvete), kU=remNK(unificaVend(s.linhaPicole));
+  const ehSup = r => [kP,kS,kU].includes(remNK(r.vendedor));
+  // o que ele vendeu se divide por produto (Itens): picolé paga o % do picolé, gelato/sorbet/pote o % do sorvete
+  const sorv=[], picSup=[];
+  ls.filter(ehSup).forEach(r=>{
+    if(r.partes){ const sp=splitVendCat(r); picSup.push({venda:sp.pic, meta:sp.metaPic}); sorv.push({venda:sp.sorv, meta:sp.metaSorv}); }
+    else (remNK(r.vendedor)===kS? sorv : picSup).push(r);
+  });
+  const reps=ls.filter(r=>r.grupo===GRUPO2_REP && !ehSup(r)), vend=ls.filter(r=>r.grupo!==GRUPO2_REP && !ehSup(r));
   const V=a=>sum(a,r=>r.venda), M=a=>sum(a.filter(r=>r.meta),r=>r.meta), Vm=a=>sum(a.filter(r=>r.meta),r=>r.venda);
   const picole=[...vend,...picSup,...reps];
   const atDe = arr => M(arr) ? Vm(arr)/M(arr)*100 : null;
@@ -3406,14 +3471,14 @@ function remunSupervisor(rgIn, linhas){
   const usa = s.sorveteNoAtingimento ? opCom : opPic, f = remFaixaDe(s.faixas, usa.at) || remFx(s.faixas)[0] || {sorvete:0,equipe:0,rep:0};
   const fPic = remFaixaDe(s.faixas, opPic.at) || remFx(s.faixas)[0], fCom = remFaixaDe(s.faixas, opCom.at) || remFx(s.faixas)[0];
   const comp = [
-    {nome:'Sorvete (linha '+s.linhaSorvete+')', base:V(sorv), pct:+f.sorvete||0},
-    {nome:'Picolé vendido por ele (linha '+s.linhaPicole+')', base:V(picSup), pct:+f.equipe||0},
+    {nome:'Sorvetes vendidos por ele (gelato, sorbet, pote)', base:V(sorv), pct:+f.sorvete||0},
+    {nome:'Picolé vendido por ele', base:V(picSup), pct:+f.equipe||0},
     {nome:'Vendedores da casa', base:V(vend), pct:+f.equipe||0},
     {nome:'Representantes', base:V(reps), pct:+f.rep||0}
   ].map(c=>({...c, valor:c.base*c.pct/100}));
   const calc = ff => comp.reduce((t,c)=>t + c.base*(c.nome.startsWith('Sorvete')? +ff.sorvete : c.nome==='Representantes'? +ff.rep : +ff.equipe)/100, 0);
   const prox = remFx(s.faixas).find(x=>usa.at!=null && x.de>usa.at);
-  return { nome:s.linhaPicole, faixa:f, at:usa.at, metaEq:usa.meta, vendaEq:usa.venda, comp, total:sum(comp,c=>c.valor), prox,
+  return { nome:unificaVend(s.linhaPicole), faixa:f, at:usa.at, metaEq:usa.meta, vendaEq:usa.venda, comp, total:sum(comp,c=>c.valor), prox,
     alt:{ pic:{...opPic, faixa:fPic, total:calc(fPic)}, com:{...opCom, faixa:fCom, total:calc(fCom)} }, sorveteNoAtingimento:!!s.sorveteNoAtingimento };
 }
 const remFaixaTxt = fs => remFx(fs).map((f,i,a)=>{ const ate=a[i+1]; return `${nPct(f.de)}%${ate?` a ${nPct(+ate.de-0.01)}%`:' ou mais'} → <b>${nPct(f.pct)}%</b>`; }).join(' · ');
@@ -3739,7 +3804,10 @@ function aplicarDadosApi(){
 }
 /* meta individual digitada no painel vale também para a linha do vendedor (somas, rankings, visão do vendedor) */
 function aplicarMetasNasLinhas(recs){
-  (recs||[]).forEach(r=>{ const v = metaOverrides[metaOverrideKey(r.ano,r.mes,'__all',r.vendedor)]; if(v>0) r.meta = v; });
+  (recs||[]).forEach(r=>{
+    if(r.partes){ r.partes.forEach(p=>{ const v=metaOverrides[metaOverrideKey(r.ano,r.mes,'__all',p.linha)]; p.meta = v>0 ? v : p.metaPlan; });
+      const ms=r.partes.filter(p=>p.meta>0); r.meta = ms.length? sum(ms,p=>p.meta) : null; return; }
+    const v = metaOverrides[metaOverrideKey(r.ano,r.mes,'__all',r.vendedor)]; if(v>0) r.meta = v; });
   return recs;
 }
 async function migrarMetasLocais(){
@@ -4364,7 +4432,7 @@ function compute(){
   const rank=monthScoped.map(r=>{
     const metaEff = getMetaOverride(ano,mes,'__all',r.vendedor) ?? r.meta;
     return {v:r.vendedor,grupo:r.grupo,venda:r.venda,meta:metaEff,
-      pct:metaEff? r.venda/metaEff*100:null, semanas:r.semanas};
+      pct:metaEff? r.venda/metaEff*100:null, semanas:r.semanas, cat:r.partes? splitVendCat(r, marcaDoFiltro()) : null};
   }).sort((a,b)=>b.venda-a.venda);
 
   // desempenho diário — só existe pra meses lançados no formato novo (por dia).
@@ -4755,7 +4823,7 @@ function renderRankMeta(k){
   html+='<table class="rank-table"><thead><tr><th>#</th><th>Vendedor</th><th class="num">Realizado</th><th class="num">Meta</th><th class="num">Atingimento</th></tr></thead><tbody>';
   linhas.forEach((r,i)=>{
     const cls = r.pct>=100?'rank-up':(r.pct<85?'rank-down':'');
-    html+=`<tr><td><span class="rank-pos">${i+1}</span></td><td>${esc(r.v)}</td><td class="num">${BRL.format(r.venda)}</td>`+
+    html+=`<tr><td><span class="rank-pos">${i+1}</span></td><td>${esc(r.v)}${splitHTML(r.cat)}</td><td class="num">${BRL.format(r.venda)}</td>`+
       `<td class="num">${BRL.format(r.meta)}</td><td class="num ${cls}">${r.pct.toFixed(0)}%</td></tr>`;
   });
   html+='</tbody></table>';
@@ -4838,13 +4906,16 @@ function renderConfig(k){
   const nomes = Object.keys(porVend).sort((a,b)=>a.localeCompare(b,'pt-BR'));
 
   let html='<table class="cfg-table"><thead><tr><th>Vendedor</th><th>Meta</th></tr></thead><tbody>';
-  nomes.forEach(nome=>{
-    const override = getMetaOverride(k.ano,k.mes,'__all',nome);
-    const daPlanilha = porVend[nome].meta;
+  const itensCfg=[]; nomes.forEach(nome=>{ const r=porVend[nome];
+    if(r.partes) r.partes.forEach((p,i)=>itensCfg.push({rotulo:nome+(i===0?' · meta picolé':' · meta sorvetes'), vend:p.linha, plan:p.metaPlan}));
+    else itensCfg.push({rotulo:nome, vend:nome, plan:r.meta}); });
+  itensCfg.forEach(it=>{
+    const override = metaOverrideRaw(k.ano,k.mes,'__all',it.vend);
+    const daPlanilha = it.plan;
     const efetiva = override ?? daPlanilha;
     const valStr = efetiva!=null ? Number(Math.round(efetiva)).toLocaleString('pt-BR') : '';
     const fonte = override!=null ? 'editado aqui' : (daPlanilha!=null ? 'da planilha' : 'sem meta');
-    html+=`<tr><td>${esc(nome)}</td><td><input type="text" data-vend="${esc(nome)}" value="${valStr}" placeholder="digitar"><span class="fonte">${fonte}</span></td></tr>`;
+    html+=`<tr><td>${esc(it.rotulo)}</td><td><input type="text" data-vend="${esc(it.vend)}" value="${valStr}" placeholder="digitar"><span class="fonte">${fonte}</span></td></tr>`;
   });
   html+='</tbody></table>';
   const wrap=$('#cfgVendedoresWrap');
