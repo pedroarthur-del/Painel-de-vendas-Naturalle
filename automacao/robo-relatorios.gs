@@ -603,3 +603,20 @@ function consertarEmpresasDezembro2026() {
     console.log(aba + (ok ? ': dezembro aberto' : ': nada feito (dezembro já existe ou novembro não achado)'));
   });
 }
+/* preenche (em valores) o bloco de um mês já fechado numa aba por empresa, a partir do histórico de notas */
+function preencherMesEmpresa_(aba, marca, ano, mes) {
+  const ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(aba), h = ss.getSheetByName(ROBO.ABA_HIST);
+  const soma = {}; h.getRange(2, 1, h.getLastRow() - 1, 8).getValues().filter(r => semAcento(r[0]) === marca && Number(r[1]) === ano && Number(r[2]) === mes)
+    .forEach(r => { const k = String(r[6]).trim().toUpperCase() + '|' + Number(r[3]); soma[k] = (soma[k] || 0) + Number(r[7]) / 100; });
+  const col = sh.getRange(1, 1, sh.getLastRow(), 1).getDisplayValues().map(r => String(r[0]).trim());
+  const r0 = col.findIndex(v => v.indexOf('PERÍODO: ' + MESES_NOME[mes - 1] + '/' + ano) === 0) + 1; if (!r0) throw new Error(aba + ': bloco não encontrado');
+  let r1 = r0; while (r1 < col.length && col[r1 - 1].indexOf('TOTAL GERAL') !== 0) r1++;
+  const dias = new Date(ano, mes, 0).getDate(), rg = sh.getRange(r0, 1, r1 - r0 + 1, 32), v = rg.getValues(), f = rg.getFormulas();
+  let tot = 0, usados = {};
+  for (let i = 2; i < v.length; i++) { const nome = String(v[i][0]).trim().toUpperCase(); if (!nome || /^TOTAL/.test(nome)) continue;
+    for (let d = 1; d <= dias; d++) { const x = Math.round((soma[nome + '|' + d] || 0) * 100) / 100; v[i][d] = x; f[i][d] = ''; tot += x; if (soma[nome + '|' + d]) usados[nome + '|' + d] = 1; } }
+  rg.setValues(v.map((r, i) => r.map((x, j) => f[i][j] ? f[i][j] : x)));
+  const fora = Object.keys(soma).filter(k => !usados[k]).map(k => k.split('|')[0]).filter((x, i, a) => a.indexOf(x) === i);
+  console.log(aba + ' ' + mes + '/' + ano + ': total ' + tot.toFixed(2) + (fora.length ? ' · vendedores sem linha na aba: ' + fora.join(', ') : ''));
+}
+function consertarSelectoOutubro2026() { preencherMesEmpresa_('Vendas Selecto', 'SELECTO', 2026, 10); }
