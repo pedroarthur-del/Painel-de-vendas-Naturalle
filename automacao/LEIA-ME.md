@@ -27,7 +27,7 @@ Se um arquivo não for reconhecido, ele vai para a subpasta **Com erro** e nada 
 - O vendedor de cada item vem da nota (abas Sem Imposto e histórico). Se a nota não for encontrada, usa o último vendedor do cliente.
 - Registra cada importação na aba **Log de importação**.
 
-## Virada de mês (aba Vendas)
+## Virada de mês (abas Vendas, Vendas Naturalle e Vendas Selecto)
 
 Quando chega o primeiro relatório do mês novo, o robô copia o bloco do mês anterior para baixo com as fórmulas do mês novo
 (dia 31 quando houver; metas da aba "Metas do painel") e congela o bloco que fechou em valores. Assim o mês fechado e a

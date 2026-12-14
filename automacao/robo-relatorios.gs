@@ -523,13 +523,16 @@ function revisarNomesHistorico() {
    Quando chega o primeiro relatório de um mês novo: copia o bloco anterior para baixo (fórmulas com a data do mês novo,
    dia 31 se houver, metas do mês novo da aba "Metas do painel") e congela o bloco anterior em valores. */
 const MESES_NOME = ['JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO', 'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'];
-function virarMesVendas(ano, mes) {
-  const ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName('Vendas'); if (!sh) return false;
+const ABAS_MES = ['Vendas', 'Vendas Naturalle', 'Vendas Selecto']; // as três têm um bloco por mês
+function virarMesVendas(ano, mes) { let n = 0; ABAS_MES.forEach(a => { try { if (virarMesAba_(a, ano, mes)) n++; } catch (e) { console.error('virada ' + a, e); } }); return n > 0; }
+function virarMesAba_(nomeAba, ano, mes, opc) {
+  opc = opc || {};
+  const ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(nomeAba); if (!sh) return false;
   const rot = (a, m) => 'PERÍODO: ' + MESES_NOME[m - 1] + '/' + a;
   const col = sh.getRange(1, 1, sh.getLastRow(), 1).getDisplayValues().map(r => String(r[0]).trim());
   if (col.some(v => v.indexOf(rot(ano, mes)) === 0)) return false; // já existe
   const pa = mes === 1 ? ano - 1 : ano, pm = mes === 1 ? 12 : mes - 1;
-  const r0 = col.findIndex(v => v.indexOf(rot(pa, pm)) === 0) + 1; if (!r0) { console.log('Vendas: bloco de ' + rot(pa, pm) + ' não encontrado'); return false; }
+  const r0 = col.findIndex(v => v.indexOf(rot(pa, pm)) === 0) + 1; if (!r0) { console.log(nomeAba + ': bloco de ' + rot(pa, pm) + ' não encontrado'); return false; }
   let r1 = r0; while (r1 < col.length && col[r1 - 1].indexOf('TOTAL GERAL') !== 0) r1++;
   const h = r1 - r0 + 1, nc = sh.getLastColumn(), destino = r1 + 1;
   if (sh.getMaxRows() < destino + h) sh.insertRowsAfter(sh.getMaxRows(), destino + h - sh.getMaxRows() + 5);
@@ -548,9 +551,10 @@ function virarMesVendas(ano, mes) {
   if (cMeta > 0) for (let i = 2; i < h; i++) { const n = String(saida[i][0]).trim().toUpperCase(); if (!f[i][cMeta] && n && !/^TOTAL/.test(n)) saida[i][cMeta] = metas[n] != null ? metas[n] : ''; }
   dest.setValues(saida);
   // congela o mês que fechou (as abas Sem Imposto vão receber o mês novo)
+  if (opc.antesDeCongelar) { opc.antesDeCongelar(sh, r0, h); SpreadsheetApp.flush(); }
   orig.copyTo(orig, { contentsOnly: true });
   SpreadsheetApp.flush();
-  log_([new Date(), '(virada de mês)', 'Aba Vendas', '', rot(ano, mes), h, 'ok: ' + MESES_NOME[pm - 1].toLowerCase() + ' congelado em valores, ' + MESES_NOME[mes - 1].toLowerCase() + ' aberto']);
+  log_([new Date(), '(virada de mês)', 'Aba ' + nomeAba, '', rot(ano, mes), h, 'ok: ' + MESES_NOME[pm - 1].toLowerCase() + ' congelado em valores, ' + MESES_NOME[mes - 1].toLowerCase() + ' aberto']);
   return true;
 }
 
@@ -579,4 +583,23 @@ function corrigirBlocoDezembro2026() {
   ajustarDatasBloco_(f, lin, 2026, 12, 31, 30);
   rg.setValues(lin.map((r, i) => r.map((v, j) => f[i][j] ? f[i][j] : v)));
   console.log('Dezembro corrigido: ' + (r1 - r0 + 1) + ' linhas; ex.: ' + f[2][1]);
+}
+
+/* conserto de 14/12/2026: as abas "Vendas Naturalle" e "Vendas Selecto" não viraram para dezembro.
+   Abre dezembro nelas e devolve novembro (zerou quando as abas Sem Imposto receberam dezembro)
+   a partir do histórico de notas; depois congela novembro em valores. */
+function consertarEmpresasDezembro2026() {
+  const ss = SpreadsheetApp.getActive(), h = ss.getSheetByName(ROBO.ABA_HIST);
+  const notas = h.getRange(2, 1, h.getLastRow() - 1, 8).getValues().filter(r => Number(r[1]) === 2026 && Number(r[2]) === 11);
+  [['Vendas Naturalle', 'NATURALLE'], ['Vendas Selecto', 'SELECTO']].forEach(([aba, marca]) => {
+    const soma = {}; notas.filter(r => semAcento(r[0]) === marca).forEach(r => { const k = String(r[6]).trim().toUpperCase() + '|' + Number(r[3]); soma[k] = (soma[k] || 0) + Number(r[7]) / 100; });
+    const ok = virarMesAba_(aba, 2026, 12, { antesDeCongelar: (sh, r0, alt) => {
+      const rg = sh.getRange(r0, 1, alt, 32), v = rg.getValues(), f = rg.getFormulas();
+      for (let i = 2; i < alt; i++) { const nome = String(v[i][0]).trim().toUpperCase(); if (!nome || /^TOTAL/.test(nome)) continue;
+        for (let d = 1; d <= 30; d++) { v[i][d] = Math.round((soma[nome + '|' + d] || 0) * 100) / 100; f[i][d] = ''; } }
+      rg.setValues(v.map((r, i) => r.map((x, j) => f[i][j] ? f[i][j] : x)));
+      console.log(aba + ': novembro devolvido do histórico, total ' + Object.values(soma).reduce((a, b) => a + b, 0).toFixed(2));
+    } });
+    console.log(aba + (ok ? ': dezembro aberto' : ': nada feito (dezembro já existe ou novembro não achado)'));
+  });
 }
