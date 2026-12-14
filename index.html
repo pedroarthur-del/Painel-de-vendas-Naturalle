@@ -821,6 +821,7 @@
   <div id="dash" class="hidden">
 
     <div class="pdf-context" id="pdfContext"></div>
+    <div id="avisoDados" hidden style="margin:0 0 12px;padding:10px 14px;border-radius:10px;background:#fff7e0;border:1px solid #f0c75e;color:#6b4e00;font-size:13px;line-height:1.45"></div>
 
     <div class="cacada" id="cacada" hidden></div>
     <div class="hero2" id="banner"></div>
@@ -1377,6 +1378,58 @@ const state={ano:null, mes:null, grupo:'__all', vend:'__all', empresa:'__all'};
 /* a partir daqui a Equipe Comercial (Grupo 1 e 2) passou a ter abertura por marca nas abas Naturalle/Selecto;
    antes disso, só o grupo Outros Canais tem marca identificável (ver classifyGrupo/marca) */
 const EMPRESA_CUTOFF_IDX = chronIdx(2026,10);
+/* ---------- conferência por empresa ----------
+   As abas por empresa precisam fechar com as notas (abas Sem Imposto + histórico). Mês da empresa ausente, zerado ou
+   com menos da metade das notas (ex.: a virada de mês não chegou na aba) é montado aqui a partir das notas, por
+   vendedor e dia; diferença acima de 2% que não dá pra montar fica avisada no topo do painel (só equipe). */
+let ALERTAS_DADOS=[];
+function montarMesDasNotas(notas, ano, mes, base){
+  const dias=new Date(ano,mes,0).getDate(), porV={};
+  notas.forEach(n=>{ (porV[n.vendedor]=porV[n.vendedor]||new Array(dias+1).fill(0))[n.dia]+=n.valor; });
+  return Object.keys(porV).map(v=>{
+    const ref=base.find(r=>r.ano===ano&&r.mes===mes&&r.vendedor===v);
+    const ds=porV[v].slice(1).map((x,i)=>({dia:i+1, valor:Math.round(x*100)/100}));
+    const venda=ds.reduce((a,d)=>a+d.valor,0), grupo=ref? ref.grupo : classifyGrupo(v, /JMJ|JSM|IFOOD|99 ?FOOD|FERNANDA|JACKSON/i.test(v)?'Venda Direta / iFood':'Equipe Comercial');
+    let marca=ref? ref.marca : '-';
+    if(!ref && grupo===GRUPO3_CANAIS) marca=/JMJ/i.test(v)?'Naturalle (JMJ)':/JSM/i.test(v)?'Selecto (JSM)':'Nao classificado';
+    return {ano,mes,grupo,vendedor:v,venda,meta:null,semanas:synthesizeSemanasFromDias(ds,ano,mes),dias:ds,marca,doNotas:true};
+  });
+}
+function curarEmpresas(){
+  ALERTAS_DADOS=[];
+  const L=todasNotas(); if(!L.length || !RECS_ALL) return;
+  const fmt=v=>'R$ '+v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const meses=[...new Set(L.map(n=>n.ym))].filter(ym=>chronIdx(Math.floor(ym/100),ym%100)>=EMPRESA_CUTOFF_IDX);
+  const soma=(recs,a,m)=>(recs||[]).filter(r=>r.ano===a&&r.mes===m).reduce((x,r)=>x+(r.venda||0),0);
+  [['NATURALLE','Naturalle','RECS_NAT'],['SELECTO','Selecto','RECS_SEL']].forEach(([mk,nome,vr])=>{
+    let recs = vr==='RECS_NAT'? RECS_NAT : RECS_SEL;
+    meses.forEach(ym=>{
+      const a=Math.floor(ym/100), m=ym%100, ns=L.filter(n=>n.ym===ym && stripAccents(NORM(n.marca))===mk);
+      const tn=ns.reduce((x,n)=>x+n.valor,0); if(tn<=0) return;
+      const tr=soma(recs,a,m);
+      if(tr < tn*0.5){
+        const metas={}; (recs||[]).forEach(r=>{ if(r.ano===a&&r.mes===m&&r.meta!=null) metas[r.vendedor]=r.meta; });
+        const novos=montarMesDasNotas(ns,a,m,(recs||[]).concat(RECS_ALL)); novos.forEach(r=>{ if(metas[r.vendedor]!=null) r.meta=metas[r.vendedor]; });
+        recs=(recs||[]).filter(r=>!(r.ano===a&&r.mes===m)).concat(novos);
+        ALERTAS_DADOS.push(nome+' '+String(m).padStart(2,'0')+'/'+a+': a aba da empresa veio '+(tr?'com '+fmt(tr):'vazia')+'; o painel montou o mês pelas notas ('+fmt(tn)+').');
+      } else if(Math.abs(tr-tn)/tn>0.02){
+        ALERTAS_DADOS.push(nome+' '+String(m).padStart(2,'0')+'/'+a+': aba da empresa '+fmt(tr)+' × notas '+fmt(tn)+'.');
+      }
+    });
+    if(vr==='RECS_NAT') RECS_NAT=recs; else RECS_SEL=recs;
+  });
+  // total geral (aba Vendas) × notas das duas empresas
+  meses.forEach(ym=>{
+    const a=Math.floor(ym/100), m=ym%100, tn=L.filter(n=>n.ym===ym).reduce((x,n)=>x+n.valor,0), tr=soma(RECS_ALL,a,m);
+    if(tn>0 && Math.abs(tr-tn)/tn>0.02) ALERTAS_DADOS.push('Total '+String(m).padStart(2,'0')+'/'+a+': aba Vendas '+fmt(tr)+' × notas '+fmt(tn)+'.');
+  });
+}
+function mostrarAlertasDados(){
+  const el=document.getElementById('avisoDados'); if(!el) return;
+  if(!ALERTAS_DADOS.length || MODO_VENDEDOR() || !EH_EQUIPE()){ el.hidden=true; return; }
+  el.innerHTML='<b>Conferência automática dos dados</b><br>'+ALERTAS_DADOS.map(esc).join('<br>')+'<br><span style="opacity:.8">O robô da planilha corrige os meses fechados de hora em hora. Se o aviso continuar, fale com o suporte.</span>';
+  el.hidden=false;
+}
 function pickRecs(){
   if(state.empresa==='naturalle') return RECS_NAT;
   if(state.empresa==='selecto') return RECS_SEL;
@@ -1540,6 +1593,7 @@ async function carregarDados(manual){
     ]);
     RECS_NAT = natRes.status==='fulfilled' ? natRes.value : null;
     RECS_SEL = selRes.status==='fulfilled' ? selRes.value : null;
+    try{ curarEmpresas(); }catch(e){ console.error('conferência por empresa', e); }
 
     lastMeta={filename:'Google Sheets (ao vivo)', savedAt:Date.now()};
     const lidoEm = DADOS_API.em ? new Date(DADOS_API.em) : new Date();
@@ -1551,6 +1605,7 @@ async function carregarDados(manual){
       $('#btnSemana').classList.remove('hidden');
     }
     boot();
+    mostrarAlertasDados();
     if(EMBED && location.hash && !window.__abaInicial){ window.__abaInicial=true; const a=location.hash.slice(1); if(TABS.includes(a)) irParaAba(a); }
     if(window.__abrirSemana){ window.__abrirSemana=false; abrirSemana(); }
     if(EH_EQUIPE()) migrarMetasLocais();

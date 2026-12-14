@@ -92,3 +92,10 @@ Aba **Remuneração** (gestão): comissão de cada vendedor e do supervisor no m
 
 A tela mostra as duas leituras da base do supervisor (só picolé e picolé + sorvete) lado a lado para conferência.
 Os percentuais são editáveis na própria tela e ficam no servidor. Ao mudar o `portal.gs`, publique nova versão antes de salvar as regras.
+
+## Conferência automática (sentinela)
+De hora em hora (e depois de cada importação) o robô roda `conferirAbasMes()` nas abas Vendas, Vendas Naturalle e Vendas Selecto, para o mês atual e os 2 anteriores:
+- mês atual sem bloco em alguma aba (e já há nota do mês) → abre o bloco (virada);
+- mês fechado com bloco ainda em fórmula, zerado ou com menos da metade das notas → refaz o bloco pelo histórico de notas, em valores;
+- diferença acima de 2% entre bloco e notas que ele não corrige sozinho → linha "ATENÇÃO" no "Log de importação" (uma vez por dia).
+O painel faz a mesma conferência ao carregar: se a aba de uma empresa vier vazia ou pela metade num mês, monta o mês pelas notas e mostra um aviso amarelo no topo (só para a equipe).

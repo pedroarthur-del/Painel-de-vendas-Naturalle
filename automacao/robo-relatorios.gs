@@ -71,7 +71,7 @@ function processarPasta() {
     const ok = pegarPasta_(pasta, 'Processados'), ruim = pegarPasta_(pasta, 'Com erro');
     const arquivos = [], it = pasta.getFiles();
     while (it.hasNext()) arquivos.push(it.next());
-    if (!arquivos.length) return;
+    if (!arquivos.length) { conferirSeHora_(false); return; }
     arquivos.sort((a, b) => a.getDateCreated() - b.getDateCreated());
 
     // 1) lê e classifica tudo antes de gravar
@@ -114,6 +114,7 @@ function processarPasta() {
     if ((lidos.length || hist.length) && typeof portalInvalidar === 'function') portalInvalidar(); // o painel busca os dados novos
     // 4) depois que as fórmulas recalculam, atualiza o histórico com o mês atual
     ['NATURALLE', 'SELECTO'].forEach(m => { if (lidos.some(l => l.c.marca === m && l.c.tipo !== 'ITENS')) guardarHistorico_(ss, m); });
+    conferirSeHora_(true);
   } finally { trava.releaseLock(); }
 }
 const nomeTipo_ = t => ({ DOCUMENTO: 'Faturamento por documento (sem imposto)', VENDEDOR: 'Faturamento por vendedor (com imposto)', ITENS: 'Itens / produtos' }[t] || t);
@@ -355,7 +356,7 @@ function log_(linha) {
 }
 
 /* testes fora do Google (node) */
-if (typeof module !== 'undefined') module.exports = { classificar, extrairItens, converter, numBR, dataBR, marcaDe, separadorCSV, ehHistorico, extrairVendedorPorNota, extrairNotas, nomeVendedor };
+if (typeof module !== 'undefined') module.exports = { diagnosticarBloco: (...a) => diagnosticarBloco(...a), classificar, extrairItens, converter, numBR, dataBR, marcaDe, separadorCSV, ehHistorico, extrairVendedorPorNota, extrairNotas, nomeVendedor };
 
 /* reimporta os relatórios processados hoje (depois de uma correção no robô) */
 function reimportarHoje() {
@@ -606,7 +607,7 @@ function consertarEmpresasDezembro2026() {
 /* preenche (em valores) o bloco de um mês já fechado numa aba por empresa, a partir do histórico de notas */
 function preencherMesEmpresa_(aba, marca, ano, mes) {
   const ss = SpreadsheetApp.getActive(), sh = ss.getSheetByName(aba), h = ss.getSheetByName(ROBO.ABA_HIST);
-  const soma = {}; h.getRange(2, 1, h.getLastRow() - 1, 8).getValues().filter(r => semAcento(r[0]) === marca && Number(r[1]) === ano && Number(r[2]) === mes)
+  const soma = {}; h.getRange(2, 1, h.getLastRow() - 1, 8).getValues().filter(r => (!marca || semAcento(r[0]) === marca) && Number(r[1]) === ano && Number(r[2]) === mes)
     .forEach(r => { const k = String(r[6]).trim().toUpperCase() + '|' + Number(r[3]); soma[k] = (soma[k] || 0) + Number(r[7]) / 100; });
   const col = sh.getRange(1, 1, sh.getLastRow(), 1).getDisplayValues().map(r => String(r[0]).trim());
   const r0 = col.findIndex(v => v.indexOf('PERÍODO: ' + MESES_NOME[mes - 1] + '/' + ano) === 0) + 1; if (!r0) throw new Error(aba + ': bloco não encontrado');
@@ -620,3 +621,77 @@ function preencherMesEmpresa_(aba, marca, ano, mes) {
   console.log(aba + ' ' + mes + '/' + ano + ': total ' + tot.toFixed(2) + (fora.length ? ' · vendedores sem linha na aba: ' + fora.join(', ') : ''));
 }
 function consertarSelectoOutubro2026() { preencherMesEmpresa_('Vendas Selecto', 'SELECTO', 2026, 10); }
+
+/* ================= conferência automática (sentinela) =================
+   As abas Vendas, Vendas Naturalle e Vendas Selecto têm um bloco por mês; o do mês aberto soma as abas Sem Imposto por
+   fórmula e os fechados ficam em valores. Se uma virada falhar, o mês fechado zera (ou fica com o mês novo) e o mês novo
+   some — foi o que aconteceu em 12/2026 nas abas por empresa. De hora em hora e depois de cada importação o robô:
+   1. abre o bloco do mês corrente nas abas que não têm (quando já há nota do mês);
+   2. nos 2 meses fechados: bloco ainda com fórmula, zerado ou com menos da metade das notas → refaz pelo histórico (em valores);
+   3. divergência acima de 2% entre bloco e notas que ele não corrige sozinho → registra no "Log de importação" (1 vez por dia). */
+const ABA_MARCA_ = { 'Vendas': null, 'Vendas Naturalle': 'NATURALLE', 'Vendas Selecto': 'SELECTO' };
+function conferirSeHora_(forcar) {
+  try {
+    const pr = PropertiesService.getScriptProperties(), ult = Number(pr.getProperty('conferido') || 0);
+    if (!forcar && Date.now() - ult < 55 * 60 * 1000) return;
+    pr.setProperty('conferido', String(Date.now()));
+    conferirAbasMes();
+  } catch (e) { console.error('conferência', e); }
+}
+function lerBloco_(sh, ano, mes) {
+  const col = sh.getRange(1, 1, sh.getLastRow(), 1).getDisplayValues().map(r => String(r[0]).trim());
+  const r0 = col.findIndex(v => v.indexOf('PERÍODO: ' + MESES_NOME[mes - 1] + '/' + ano) === 0) + 1; if (!r0) return null;
+  let r1 = r0; while (r1 < col.length && col[r1 - 1].indexOf('TOTAL GERAL') !== 0) r1++;
+  const rg = sh.getRange(r0, 1, r1 - r0 + 1, 32), v = rg.getValues(), f = rg.getFormulas();
+  let total = 0, formulas = 0;
+  for (let i = 2; i < v.length; i++) { const nome = String(v[i][0]).trim().toUpperCase(); if (!nome || /^TOTAL/.test(nome)) continue;
+    for (let d = 1; d <= 31; d++) { total += Number(v[i][d]) || 0; if (f[i][d]) formulas++; } }
+  return { r0, total: Math.round(total * 100) / 100, formulas };
+}
+/* decisão pura (testável no node): o que fazer com um bloco */
+function diagnosticarBloco(b, notas, fechado) {
+  if (!b) return notas > 0 ? (fechado ? 'sem-bloco' : 'abrir') : 'ok';
+  if (fechado) {
+    if (b.formulas > 0 && notas > 0) return 'refazer';         // ficou com fórmula: está mostrando o mês aberto
+    if (notas > 0 && b.total < notas * 0.5) return 'refazer';  // zerado / pela metade
+  }
+  if (notas > 0 && Math.abs(b.total - notas) / notas > 0.02) return 'divergente';
+  return 'ok';
+}
+function conferirAbasMes() {
+  const ss = SpreadsheetApp.getActive(), h = ss.getSheetByName(ROBO.ABA_HIST); if (!h || h.getLastRow() < 2) return [];
+  const hj = hojeObj_(), ymAdd = (ym, k) => { const t = Math.floor(ym / 100) * 12 + (ym % 100) - 1 + k; return Math.floor(t / 12) * 100 + t % 12 + 1; };
+  const atual = hj.ano * 100 + hj.mes, meses = [atual, ymAdd(atual, -1), ymAdd(atual, -2)];
+  const notas = {}; // marca|ym → R$
+  h.getRange(2, 1, h.getLastRow() - 1, 8).getValues().forEach(r => { const ym = Number(r[1]) * 100 + Number(r[2]); if (meses.indexOf(ym) < 0) return;
+    const v = Number(r[7]) / 100; [semAcento(r[0]), '*'].forEach(m => { const k = m + '|' + ym; notas[k] = (notas[k] || 0) + v; }); });
+  const achados = [];
+  // 1) mês corrente sem bloco em alguma aba → virada (só abre onde falta)
+  if ((notas['*|' + atual] || 0) > 0 && Object.keys(ABA_MARCA_).some(a => { const sh = ss.getSheetByName(a); return sh && !lerBloco_(sh, hj.ano, hj.mes); })) {
+    virarMesVendas(hj.ano, hj.mes); achados.push('abri o bloco de ' + MESES_NOME[hj.mes - 1] + '/' + hj.ano + ' onde faltava');
+  }
+  // 2) e 3)
+  meses.forEach(ym => {
+    const ano = Math.floor(ym / 100), mes = ym % 100, fechado = ym !== atual;
+    Object.keys(ABA_MARCA_).forEach(aba => {
+      const sh = ss.getSheetByName(aba); if (!sh) return;
+      const marca = ABA_MARCA_[aba], n = Math.round((notas[(marca || '*') + '|' + ym] || 0) * 100) / 100;
+      const b = lerBloco_(sh, ano, mes), d = diagnosticarBloco(b, n, fechado), rot = aba + ' ' + mes + '/' + ano;
+      if (d === 'refazer') { preencherMesEmpresa_(aba, marca, ano, mes); achados.push(rot + ': bloco estava ' + (b.formulas ? 'com fórmula' : 'zerado') + ' (R$ ' + b.total.toFixed(2) + '), refeito pelas notas (R$ ' + n.toFixed(2) + ')'); }
+      else if (d === 'sem-bloco') achados.push('ATENÇÃO ' + rot + ': não há bloco do mês e há R$ ' + n.toFixed(2) + ' em notas');
+      else if (d === 'divergente') achados.push('ATENÇÃO ' + rot + ': bloco R$ ' + b.total.toFixed(2) + ' × notas R$ ' + n.toFixed(2));
+      else if (d === 'abrir') achados.push('ATENÇÃO ' + rot + ': bloco do mês não abriu');
+    });
+  });
+  // registra: correções sempre; avisos 1 vez por dia
+  const pr = PropertiesService.getScriptProperties(), hoje = hj.ano + '-' + hj.mes + '-' + hj.dia;
+  achados.forEach(a => {
+    const k = 'aviso:' + a.replace(/[^\wÀ-ú]/g, '').slice(0, 80);
+    if (/^ATENÇÃO/.test(a) && pr.getProperty(k) === hoje) return;
+    if (/^ATENÇÃO/.test(a)) pr.setProperty(k, hoje);
+    log_([new Date(), '(conferência automática)', 'Abas por mês', '', '', '', a]);
+  });
+  if (achados.some(a => !/^ATENÇÃO/.test(a)) && typeof portalInvalidar === 'function') portalInvalidar();
+  console.log(achados.length ? achados.join('\n') : 'conferência: tudo fechando');
+  return achados;
+}
