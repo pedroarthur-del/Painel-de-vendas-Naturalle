@@ -1485,7 +1485,8 @@ function curarEmpresas(){
 }
 function mostrarAlertasDados(){
   const el=document.getElementById('avisoDados'); if(!el) return;
-  if(!ALERTAS_DADOS.length || MODO_VENDEDOR() || !EH_EQUIPE()){ el.hidden=true; return; }
+  // aviso na tela desligado a pedido (16/12/2026): as divergências só vão para o console do navegador
+  el.hidden=true; if(ALERTAS_DADOS.length) console.warn('Conferência dos dados:', ALERTAS_DADOS.join(' | ')); return;
   el.innerHTML='<b>Conferência automática dos dados</b><br>'+ALERTAS_DADOS.map(esc).join('<br>')+'<br><span style="opacity:.8">O robô da planilha corrige os meses fechados de hora em hora. Se o aviso continuar, fale com o suporte.</span>';
   el.hidden=false;
 }
