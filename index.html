@@ -691,6 +691,13 @@
   .rk .rk-bar > div{position:absolute; left:0; top:0}
   .rk .rk-bar > .prev{background:var(--ant); opacity:.35}
   .abc{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-bottom:12px}
+  .rfv-seg{display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:10px; margin:4px 0 14px}
+  .rfv-seg button{font:inherit; text-align:left; cursor:pointer; background:var(--creme); border:1px solid var(--line); border-left:5px solid var(--c,#999); border-radius:14px; padding:10px 12px; color:inherit}
+  .rfv-seg button.on{box-shadow:0 0 0 2px var(--c,#999) inset; background:var(--card)}
+  .rfv-seg .t{font-weight:800; font-size:13.5px} .rfv-seg .n{font:800 22px/1.15 var(--display); margin:2px 0}
+  .rfv-seg .p{font-size:11.5px; opacity:.8} .rfv-seg .a{font-size:11.5px; margin-top:4px; color:var(--mauve-d)}
+  .rfv-tag{display:inline-block; padding:2px 8px; border-radius:999px; font-size:11.5px; font-weight:800; color:#fff; background:var(--c,#999); white-space:nowrap}
+  .rfv-sc{font-family:ui-monospace,Menlo,monospace; font-weight:700; letter-spacing:.5px}
   .abc > div{background:var(--creme); border:1px solid var(--line); border-radius:14px; padding:12px 14px}
   .abc .l{font:800 26px/1 var(--display)} .abc .l.A{color:var(--marca)} .abc .l.B{color:var(--ant)} .abc .l.C{color:var(--muted)}
   .abc .n{font:800 15px var(--display); margin-top:8px} .abc .p{font-size:12.5px; color:var(--muted); font-weight:800}
@@ -1015,7 +1022,7 @@
         <div class="panel">
           <div class="prod-head">
             <div><h2 id="prodTitulo">Produtos</h2></div>
-            <label class="prod-cat">Categoria <select id="prodCat"><option value="__all">Todas</option><option>Picolé</option><option>Pote 420g</option><option>Gelato</option><option>Outros</option></select></label>
+            <label class="prod-cat">Categoria <select id="prodCat"><option value="__all">Todas</option><option>Picolés</option><option>Sorvetes 420g</option><option>Gelatos, Sorvetes e Sorbets</option></select></label>
             <div class="prod-met" id="prodMetrica" role="group" aria-label="Medir por">
               <button type="button" data-m="valor" class="on">R$</button><button type="button" data-m="qtde">Unidades</button>
             </div>
@@ -1151,6 +1158,21 @@
           <h2>Curva ABC de clientes</h2>
           <p class="desc" id="cartAbcDesc"></p>
           <div id="cartAbc"></div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <div class="panel" id="rfvPanel">
+          <h2>Análise RFV · recência, frequência e valor</h2>
+          <p class="desc" id="rfvDesc"></p>
+          <div class="rfv-seg" id="rfvSeg"></div>
+          <div class="cart-tools">
+            <input type="search" id="rfvBusca" placeholder="Buscar cliente ou vendedor…" aria-label="Buscar cliente na análise RFV">
+            <button class="btn ghost" type="button" id="rfvCSV">Baixar lista (CSV)</button>
+            <p class="desc" id="rfvListaDesc" style="margin:0"></p>
+          </div>
+          <div class="cart-scroll" id="rfvWrap"></div>
+          <p class="footpanel" id="rfvNota"></p>
         </div>
       </div>
 
@@ -1427,7 +1449,7 @@ function unificarRecs(recs){
 function splitVendCat(r, marca){
   const pp=r.partes||[], mP=(pp[0]||{}).meta||null, mS=(pp[1]||{}).meta||null;
   const its=(PRODUTOS.itens||[]).filter(d=>d.vendedor===r.vendedor && d.ano===r.ano && d.mes===r.mes && (!marca || d.marca===marca));
-  const tot=sum(its,d=>d.valor), pic=sum(its.filter(d=>categoria(d.produto)==='Picolé'),d=>d.valor);
+  const tot=sum(its,d=>d.valor), pic=sum(its.filter(d=>categoria(d.produto)===CAT_PIC),d=>d.valor);
   if(tot>0) return {pic:r.venda*pic/tot, sorv:r.venda*(1-pic/tot), metaPic:mP, metaSorv:mS, fonte:'itens'};
   return {pic:(pp[0]||{}).venda||0, sorv:(pp[1]||{}).venda||0, metaPic:mP, metaSorv:mS, fonte:'linhas'};
 }
@@ -1861,7 +1883,7 @@ const FERIADOS_NACIONAIS = {1:[1], 4:[21], 5:[1], 9:[7], 10:[12], 11:[2,15,20], 
 const CART_EXCLUIR = ['CONSUMIDOR FINAL','CLIENTES DIVERSOS']; // iFood, 99, balcão: não são carteira
 
 let CARTEIRA = {status:'nao-configurado'}; // 'ok' | 'erro' | 'nao-configurado'
-const cartUI = {lista:'nc', sort:{ncm:['tot','desc'], nc:['ant','desc'], cm:['var_rs','asc'], nv:['atu','desc'], vend:['ant','desc'], iv:['atraso','desc']}};
+const cartUI = {lista:'nc', rfvSeg:'__all', rfvBusca:'', sort:{rfv:['v12','desc'], ncm:['tot','desc'], nc:['ant','desc'], cm:['var_rs','asc'], nv:['atu','desc'], vend:['ant','desc'], iv:['atraso','desc']}};
 
 function cartConfigurada(u){ return u && u.indexOf('COLE_AQUI')!==0; }
 async function fetchCSVRows(url){
@@ -2075,6 +2097,111 @@ const cartPct = v => v==null||!isFinite(v) ? '—' : (v>0?'+':'')+v.toLocaleStri
 const cartCls = v => v==null ? '' : (v<0?'bad':(v>0?'good':''));
 const cartDia = (d,m) => d? String(d).padStart(2,'0')+'/'+String(m).padStart(2,'0') : '—';
 
+/* ---------- Análise RFV (recência, frequência, valor) ----------
+   Base: todas as notas (abas Sem Imposto + histórico), sem consumidor final. Cliente = loja (mesma chave da carteira:
+   Naturalle + Selecto juntas pelo nome). Data de referência = última nota da base. Janela de 12 meses para F e V.
+   R (dias desde a última compra): até 15 = 5 · 16–30 = 4 · 31–60 = 3 · 61–90 = 2 · mais de 90 = 1
+   F (pedidos em 12 meses):        24+ (2 por mês) = 5 · 12–23 = 4 · 6–11 = 3 · 3–5 = 2 · 1–2 = 1
+   V (R$ em 12 meses): quintis da carteira do recorte (20% maiores = 5 … 20% menores = 1)
+   Vendedor = quem fez a última venda. Filtros Empresa, Grupo e Vendedor do topo valem. */
+const RFV_SEGS = [
+  {id:'campeoes',  nome:'Campeões',             cor:'#2e7d4f', acao:'Proteger: prioridade de atendimento e mix completo.'},
+  {id:'leais',     nome:'Leais',                cor:'#5a9e3a', acao:'Ampliar mix e propor pedido maior.'},
+  {id:'potenciais',nome:'Potenciais leais',     cor:'#8bb83a', acao:'Aumentar a frequência: visita com dia fixo.'},
+  {id:'novos',     nome:'Novos',                cor:'#2f80a8', acao:'Acompanhar a 2ª e a 3ª compra.'},
+  {id:'promissores',nome:'Promissores',         cor:'#5ba6c9', acao:'Subir o ticket: mix e degustação.'},
+  {id:'atencao',   nome:'Precisam de atenção',  cor:'#d9a21b', acao:'Contato nesta semana com oferta pontual.'},
+  {id:'naoperder', nome:'Não pode perder',      cor:'#b3261e', acao:'Ação imediata do supervisor.'},
+  {id:'risco',     nome:'Em risco',             cor:'#e0602a', acao:'Visita do vendedor para entender o motivo.'},
+  {id:'hibernando',nome:'Hibernando',           cor:'#9a8c7a', acao:'Reativar com campanha.'},
+  {id:'perdidos',  nome:'Perdidos (+12 meses)', cor:'#6b6b6b', acao:'Lista de reconquista.'}
+];
+const rfvR = d => d<=15?5 : d<=30?4 : d<=60?3 : d<=90?2 : 1;
+const rfvF = n => n>=24?5 : n>=12?4 : n>=6?3 : n>=3?2 : 1;
+function rfvSegmento(c){
+  if(c.dias>365) return 'perdidos';
+  if(c.diasPrimeira<=60) return 'novos';
+  const R=c.r, FV=Math.round((c.f+c.v)/2);
+  if(R<=2 && c.v===5 && c.f>=4) return 'naoperder';
+  if(R<=2 && FV>=3) return 'risco';
+  if(R<=2) return 'hibernando';
+  if(R>=4 && FV>=4) return 'campeoes';
+  if(FV>=4) return 'leais';
+  if(R>=4 && FV===3) return 'potenciais';
+  if(R>=4) return 'promissores';
+  return 'atencao';
+}
+function computeRFV(notasIn){
+  const L0=(notasIn||todasNotas()).filter(n=>n.valor>0 && n.ano>2000);
+  if(!L0.length) return null;
+  const marcaOk = d => state.empresa==='__all' || d.marca===(state.empresa==='naturalle'?'NATURALLE':'SELECTO');
+  const dia = n => Date.UTC(n.ano,n.mes-1,n.dia||1)/864e5;
+  const ref = Math.max(...L0.map(dia)), ini12 = ref-365, ini24 = ref-730;
+  // mesma chave de loja da carteira
+  const codDe=c=>(/^\s*(\d+)/.exec(String(c||''))||[])[1], nomeCod={};
+  L0.forEach(d=>{ const k=codDe(d.cliente); if(!k) return; const kk=d.marca+'|'+k, n=cartNomeLimpo(d.cliente); if(!nomeCod[kk] || n.length>nomeCod[kk].length) nomeCod[kk]=n; });
+  const nomeDe=d=>{ const k=codDe(d.cliente); return (k && nomeCod[d.marca+'|'+k]) || cartNomeLimpo(d.cliente); };
+  const L=L0.filter(d=>marcaOk(d) && dia(d)>ini24).map(d=>({...d, nome:nomeDe(d), ch:cartChave(nomeDe(d)), t:dia(d)}))
+    .filter(d=>d.ch && !CART_EXCLUIR.includes(d.ch));
+  const chaves=[...new Set(L.map(d=>d.ch))].sort((a,b)=>b.length-a.length), canon={}, lista=[];
+  chaves.forEach(c=>{ const hit=lista.find(x=>c.length>=18 && (x.startsWith(c)||c.startsWith(x))); canon[c]=hit||c; if(!hit) lista.push(c); });
+  const primeira={}; L0.forEach(d=>{ const n=nomeDe(d), ch=canon[cartChave(n)]; if(ch) primeira[ch]=Math.min(primeira[ch]??Infinity, dia(d)); });
+  const C={};
+  L.forEach(d=>{ const k=canon[d.ch];
+    const c=C[k]||(C[k]={id:k, nome:d.nome, ult:-Infinity, vendedor:'', ped:new Set(), v12:0, v12N:0, v12S:0, marcas:new Set()});
+    if(d.nome.length>c.nome.length) c.nome=d.nome;
+    if(d.t>c.ult || (d.t===c.ult && !c.vendedor)){ c.ult=d.t; c.vendedor=d.vendedor; }
+    if(d.t>ini12){ c.ped.add(d.marca+'|'+d.doc); c.v12+=d.valor; d.marca==='NATURALLE'? c.v12N+=d.valor : c.v12S+=d.valor; c.marcas.add(d.marca); }
+  });
+  const vendGrupo={}; (RECS_ALL||[]).slice().sort((a,b)=>chronIdx(a.ano,a.mes)-chronIdx(b.ano,b.mes)).forEach(r=>{ vendGrupo[r.vendedor]=r.grupo; });
+  let cli=Object.values(C).filter(c=>(state.vend==='__all' || c.vendedor===state.vend) && (state.grupo==='__all' || vendGrupo[c.vendedor]===state.grupo));
+  cli.forEach(c=>{ c.dias=Math.round(ref-c.ult); c.fN=c.ped.size; c.r=rfvR(c.dias); c.f=rfvF(c.fN); c.diasPrimeira=Math.round(ref-(primeira[c.id]??c.ult)); });
+  // V por quintis entre quem comprou nos 12 meses
+  const ativos=cli.filter(c=>c.dias<=365), vs=ativos.map(c=>c.v12).sort((a,b)=>a-b), n=vs.length;
+  const quintil = x => { if(!n) return 1; let lo=0, eq=0; vs.forEach(y=>{ if(y<x) lo++; else if(y===x) eq++; }); return Math.min(5, 1+Math.floor((lo+eq/2)/n*5)); };
+  cli.forEach(c=>{ c.v = c.dias<=365 ? quintil(c.v12) : 1; c.seg=rfvSegmento(c); c.score=c.r+''+c.f+''+c.v;
+    c.ultTxt=new Date(c.ult*864e5).toISOString().slice(0,10).split('-').reverse().join('/');
+    c.emp=[...c.marcas].map(m=>m==='NATURALLE'?'N':'S').sort().join('+')||'—'; });
+  const tot=sum(ativos,c=>c.v12);
+  const segs=RFV_SEGS.map(sg=>{ const cs=cli.filter(c=>c.seg===sg.id);
+    return {...sg, n:cs.length, v:sum(cs,c=>c.v12), share: tot? sum(cs,c=>c.v12)/tot*100 : 0, diasMed: cs.length? Math.round(sum(cs,c=>c.dias)/cs.length) : null}; });
+  return {ref, refTxt:new Date(ref*864e5).toISOString().slice(0,10).split('-').reverse().join('/'), cli, segs, tot, nAtivos:ativos.length};
+}
+function renderRFV(){
+  const wrap=$('#rfvWrap'); if(!wrap) return;
+  const K=computeRFV();
+  if(!K || !K.cli.length){ $('#rfvSeg').innerHTML=''; wrap.innerHTML='<div class="na">Sem notas suficientes para a análise neste recorte.</div>'; return; }
+  $('#rfvDesc').innerHTML=`Classifica as lojas pelo comportamento de compra até <b>${K.refTxt}</b> (última nota). <b>${K.nAtivos}</b> lojas compraram nos últimos 12 meses (${BRL.format(K.tot)}). Clique num segmento para ver as lojas.`;
+  const seg=cartUI.rfvSeg;
+  $('#rfvSeg').innerHTML=K.segs.filter(sg=>sg.n>0).map(sg=>`<button type="button" data-seg="${sg.id}" class="${seg===sg.id?'on':''}" style="--c:${sg.cor}">
+      <div class="t">${esc(sg.nome)}</div><div class="n num">${sg.n} <small style="font-size:12px;font-weight:600">${sg.n===1?'loja':'lojas'}</small></div>
+      <div class="p">${sg.id==='perdidos'?'sem compra há mais de 12 meses':`${nPct(sg.share,1)}% do faturamento 12m · última compra há ${sg.diasMed} dias (média)`}</div>
+      <div class="a">${esc(sg.acao)}</div></button>`).join('');
+  $('#rfvSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{ cartUI.rfvSeg = cartUI.rfvSeg===b.dataset.seg ? '__all' : b.dataset.seg; renderRFV(); });
+  const q=stripAccents(NORM(cartUI.rfvBusca||''));
+  const rows=K.cli.filter(c=>(seg==='__all'||c.seg===seg) && (!q || stripAccents(NORM(c.nome+' '+c.vendedor)).includes(q)));
+  const S={}; RFV_SEGS.forEach(x=>S[x.id]=x);
+  rows.forEach(c=>{ c.segNome=S[c.seg].nome; c.segOrd=String(RFV_SEGS.indexOf(S[c.seg])).padStart(2,'0'); });
+  $('#rfvListaDesc').textContent=`${rows.length} ${rows.length===1?'loja':'lojas'}${seg!=='__all'?' · '+S[seg].nome:''}`;
+  cartTabela(wrap, rows, [
+    {f:'nome', h:'Cliente', fmt:(v,r)=>esc(v)+`<small style="display:block;opacity:.65">${esc(r.emp==='N'?'Naturalle':r.emp==='S'?'Selecto':r.emp==='N+S'?'Naturalle + Selecto':'')}</small>`},
+    {f:'vendedor', h:'Vendedor', fmt:v=>esc(nomeVend(v))},
+    {f:'segOrd', h:'Segmento', fmt:(v,r)=>`<span class="rfv-tag" style="--c:${S[r.seg].cor}">${esc(r.segNome)}</span>`},
+    {f:'score', h:'R·F·V', fmt:v=>`<span class="rfv-sc">${v.split('').join('·')}</span>`},
+    {f:'dias', h:'Dias sem comprar', num:1, fmt:v=>String(v)},
+    {f:'ultTxt', h:'Última compra'},
+    {f:'fN', h:'Pedidos 12m', num:1, fmt:v=>String(v)},
+    {f:'v12', h:'Valor 12m', num:1, fmt:cartMoneyOrDash}
+  ], 'rfv', null);
+  const bz=$('#rfvBusca'); if(bz && !bz.dataset.ok){ bz.dataset.ok=1; bz.oninput=()=>{ cartUI.rfvBusca=bz.value; renderRFV(); }; }
+  const bt=$('#rfvCSV'); if(bt) bt.onclick=()=>remBaixarCSV('rfv_clientes_'+K.refTxt.split('/').reverse().join('-')+'.csv',
+    [['Cliente','Empresas','Vendedor','Segmento','R','F','V','Dias sem comprar','Última compra','Pedidos 12m','Valor 12m','Naturalle 12m','Selecto 12m'],
+     ...rows.map(c=>[c.nome,c.emp,c.vendedor,c.segNome,c.r,c.f,c.v,c.dias,c.ultTxt,c.fN,nBR2(c.v12),nBR2(c.v12N),nBR2(c.v12S)])]);
+  $('#rfvNota').innerHTML=`<b>Como ler.</b> Nota de 1 a 5 em cada letra. <b>R</b> = dias desde a última compra (até 15 dias = 5; 16–30 = 4; 31–60 = 3; 61–90 = 2; mais de 90 = 1). `+
+    `<b>F</b> = pedidos nos últimos 12 meses (24 ou mais = 5; 12–23 = 4; 6–11 = 3; 3–5 = 2; 1–2 = 1). <b>V</b> = faturamento nos 12 meses comparado com a carteira: os 20% maiores = 5 … os 20% menores = 1. `+
+    `Novos = primeira compra nos últimos 60 dias. Loja = Naturalle e Selecto juntas pelo nome; vendedor = quem fez a última venda.`;
+}
+
 function renderCarteira(){
   const aviso=$('#cartAviso'), cont=$('#cartConteudo');
   if(CARTEIRA.status!=='ok'){
@@ -2124,6 +2251,7 @@ function renderCarteira(){
   drawCartPonte(R, mP, mA);
   renderCartVend(K);
   renderCartLista(K);
+  try{ renderRFV(); }catch(e){ console.error('RFV', e); }
   $('#cartNota').innerHTML =
     `<b>Como ler.</b> Mesmo período nos dois meses: dia 01 até o último dia com nota no mês atual (${String(K.corte).padStart(2,'0')}/${String(K.mes).padStart(2,'0')}). `+
     `Valores sem imposto, Naturalle + Selecto somados por loja (respeita o filtro Empresa). Consumidor final e clientes diversos (iFood, 99, balcão) ficam fora da carteira: `+
@@ -3900,14 +4028,16 @@ iniciarAcesso();
    Base: notas do mês (abas Sem Imposto) + histórico de notas (meses fechados,
    preenchido pelo robô a partir dos relatórios do Questor) + aba Itens (produtos).
    ===================================================================== */
-const CATS = ['Picolé','Pote 420g','Gelato','Outros'];
-const CAT_COR = {'Picolé':C.orange, 'Pote 420g':C.mauve, 'Gelato':C.green, 'Outros':C.neutral};
+/* Grupos de produtos (18/12/2026): Picolés = tudo que é picolé; Sorvetes 420g = todo item com 420g;
+   Gelatos, Sorvetes e Sorbets = todo o resto */
+const CAT_PIC='Picolés', CAT_420='Sorvetes 420g', CAT_GEL='Gelatos, Sorvetes e Sorbets';
+const CATS = [CAT_PIC, CAT_420, CAT_GEL];
+const CAT_COR = {[CAT_PIC]:C.orange, [CAT_420]:C.mauve, [CAT_GEL]:C.green};
 function categoria(prod){
   const p = stripAccents(NORM(prod));
-  if(p.startsWith('PICOLE')) return 'Picolé';
-  if(/^SORVETE\s+420/.test(p) || /\b420\s*G\b/.test(p)) return 'Pote 420g';
-  if(/^(GELATO|SORBET)/.test(p) || /^SORVETE\s+\d+([,.]\d+)?\s*L\b/.test(p)) return 'Gelato';
-  return 'Outros';
+  if(/PICOLE/.test(p)) return CAT_PIC;
+  if(/420\s*G|^SORVETE\s+420\b/.test(p)) return CAT_420;
+  return CAT_GEL;
 }
 const CANAIS = ['Vendedores','Distribuidores e venda direta','iFood e delivery','Outros','Sem vendedor identificado'];
 function canalDe(v){
@@ -4092,7 +4222,7 @@ function renderCategorias(){
       h+=`<tr><td></td><td>${MARCA_L(mc)}</td>${s.map((x,i)=>`<td class="num">${fmt(x)}${parcial(meses[i],mc)&&x?'*':''}</td>`).join('')}<td class="num">${sh==null?'—':Math.round(sh)+'%'}</td><td class="num"><span class="${cartCls(v)}">${cartPct(v)}</span></td></tr>`; });
   });
   box.innerHTML=h+'</tbody></table>'+(meses.some(m=>parcial(m))? '<p class="desc" style="margin-top:6px">* mês com produtos incompletos: os relatórios de produtos importados não cobrem todas as notas desse mês (ou cobrem em dobro). Para completar, solte na pasta o relatório "Faturamento por Documento com itens" do período.</p>' : '');
-  $('#prodCatDesc').textContent=`${M==='qtde'?'Unidades vendidas':'Faturamento sem imposto (R$)'} por categoria e empresa, mês a mês. O mês mais recente pode estar em andamento. Picolé = linha de picolés; Pote 420g = sorvete de 420 g; Gelato = gelatos e sorbets de 3,6 L e 5 L.`;
+  $('#prodCatDesc').textContent=`${M==='qtde'?'Unidades vendidas':'Faturamento sem imposto (R$)'} por categoria e empresa, mês a mês. O mês mais recente pode estar em andamento. Picolés = todos os picolés; Sorvetes 420g = todo item de 420 g; Gelatos, Sorvetes e Sorbets = todo o resto.`;
 }
 
 /* ---------------- ANÁLISE POR CLIENTE (aba Carteira) ---------------- */
