@@ -1342,6 +1342,8 @@ function loadMetaOverrides(){ try{ const raw=localStorage.getItem(META_LS_KEY); 
 let metaOverrides=loadMetaOverrides();
 function metaOverrideKey(ano,mes,grupo,vend){ return ano+'_'+mes+'_'+grupo+'_'+vend; }
 /* vendedor com 2 usuários no Questor: ver unificarRecs */
+const VEND_GELATOS = {'RODRIGO':'RODRIGO · GELATOS'};       // separação picolé × gelato (ver separarPicoleGelato)
+const META_LINHA = {'RODRIGO · GELATOS':'RODRIGO SORVETES'};   // meta do registro de gelatos = meta dessa linha
 const VEND_PARTES = {'RODRIGO':['RODRIGO','RODRIGO SORVETES']};           // [linha do picolé, linha dos sorvetes]
 const VEND_UNIFICA = {'RODRIGO SORVETES':'RODRIGO'};
 const vendK = v => stripAccents(NORM(v));
@@ -1352,6 +1354,7 @@ function metaOverrideRaw(ano,mes,grupo,vend){
 }
 /* vendedor unificado (ver VEND_PARTES): a meta é a soma das metas das linhas (editada ou da planilha) */
 function getMetaOverride(ano,mes,grupo,vend){
+  if(grupo==='__all' && META_LINHA[vend]) return metaOverrideRaw(ano,mes,'__all',META_LINHA[vend]);
   if(grupo==='__all' && VEND_PARTES[stripAccents(NORM(vend))]){
     const r=(RECS_ALL||[]).find(x=>x.ano===ano && x.mes===mes && x.partes && x.vendedor===stripAccents(NORM(vend)));
     if(r){ let t=0, editada=false;
@@ -1452,6 +1455,27 @@ function splitVendCat(r, marca){
   const tot=sum(its,d=>d.valor), pic=sum(its.filter(d=>categoria(d.produto)===CAT_PIC),d=>d.valor);
   if(tot>0) return {pic:r.venda*pic/tot, sorv:r.venda*(1-pic/tot), metaPic:mP, metaSorv:mS, fonte:'itens'};
   return {pic:(pp[0]||{}).venda||0, sorv:(pp[1]||{}).venda||0, metaPic:mP, metaSorv:mS, fonte:'linhas'};
+}
+/* Separação (23/12/2026): o picolé do Rodrigo fica em "RODRIGO" (Vendedores da casa, meta da linha RODRIGO) e
+   gelatos/sorvetes/sorbets/420g em "RODRIGO · GELATOS" (Representantes, meta da linha RODRIGO SORVETES), para o gelato
+   não inflar o resultado da casa. Divisão pela proporção dos itens do mês (aba Itens); mês sem itens = pelas linhas.
+   Roda depois que os itens carregam; o total da empresa não muda. */
+function separarPicoleGelato(recs, marca){
+  if(!recs) return recs;
+  const out=[];
+  recs.forEach(r=>{
+    const gNome=VEND_GELATOS[r.vendedor];
+    if(!gNome || r.catParte){ out.push(r); return; }
+    const sp=splitVendCat(r, marca), tot=r.venda||0, f= tot? sp.pic/tot : 1;
+    const pp=r.partes||[{linha:r.vendedor, venda:0, metaPlan:r.meta, meta:r.meta}];
+    const esc_=(arr,k)=>arr? arr.map(x=> typeof x==='number'? x*k : {...x, valor:x.valor*k}) : arr;
+    const pic={...r, venda:sp.pic, dias:esc_(r.dias,f), semanas:esc_(r.semanas,f), grupo:GRUPO1_CASA, catParte:'pic', fonteSplit:sp.fonte,
+      partes:[pp[0]], meta:(pp[0]&&pp[0].meta)||null};
+    const gel={...r, vendedor:gNome, venda:sp.sorv, dias:esc_(r.dias,1-f), semanas:esc_(r.semanas,1-f), grupo:GRUPO2_REP, catParte:'gel', fonteSplit:sp.fonte,
+      partes:pp[1]? [pp[1]] : [], meta:(pp[1]&&pp[1].meta)||null, marca:'-'};
+    out.push(pic); if(gel.venda>0.005 || gel.meta) out.push(gel);
+  });
+  return out;
 }
 const marcaDoFiltro = () => state.empresa==='naturalle'?'NATURALLE':state.empresa==='selecto'?'SELECTO':null;
 function splitHTML(sp){
@@ -1676,6 +1700,8 @@ async function carregarDados(manual){
     RECS_NAT = natRes.status==='fulfilled' ? unificarRecs(natRes.value) : null;
     RECS_SEL = selRes.status==='fulfilled' ? unificarRecs(selRes.value) : null;
     try{ curarEmpresas(); }catch(e){ console.error('conferência por empresa', e); }
+    try{ RECS_ALL=separarPicoleGelato(RECS_ALL, null); RECS_NAT=separarPicoleGelato(RECS_NAT,'NATURALLE'); RECS_SEL=separarPicoleGelato(RECS_SEL,'SELECTO'); }
+    catch(e){ console.error('separação picolé × gelato', e); }
 
     lastMeta={filename:'Google Sheets (ao vivo)', savedAt:Date.now()};
     const lidoEm = DADOS_API.em ? new Date(DADOS_API.em) : new Date();
@@ -3585,11 +3611,12 @@ function remunLinha(rgIn, r){
 function remunSupervisor(rgIn, linhas){
   const rg=remNormalizar(rgIn), s=rg.supervisor;
   const ls=(linhas||[]).filter(r=>r.grupo!==GRUPO3_CANAIS), kP=remNK(s.linhaPicole), kS=remNK(s.linhaSorvete), kU=remNK(unificaVend(s.linhaPicole));
-  const ehSup = r => [kP,kS,kU].includes(remNK(r.vendedor));
+  const ehSup = r => !!r.catParte || [kP,kS,kU].includes(remNK(r.vendedor));
   // o que ele vendeu se divide por produto (Itens): picolé paga o % do picolé, gelato/sorbet/pote o % do sorvete
   const sorv=[], picSup=[];
   ls.filter(ehSup).forEach(r=>{
-    if(r.partes){ const sp=splitVendCat(r); picSup.push({venda:sp.pic, meta:sp.metaPic}); sorv.push({venda:sp.sorv, meta:sp.metaSorv}); }
+    if(r.catParte) (r.catParte==='pic'? picSup : sorv).push({venda:r.venda, meta:r.meta});
+    else if(r.partes){ const sp=splitVendCat(r); picSup.push({venda:sp.pic, meta:sp.metaPic}); sorv.push({venda:sp.sorv, meta:sp.metaSorv}); }
     else (remNK(r.vendedor)===kS? sorv : picSup).push(r);
   });
   const reps=ls.filter(r=>r.grupo===GRUPO2_REP && !ehSup(r)), vend=ls.filter(r=>r.grupo!==GRUPO2_REP && !ehSup(r));
@@ -4075,7 +4102,7 @@ function vendedoresAtivos(){
   _ATIVOS={ref:L, set, ultimo:ult};
   return _ATIVOS;
 }
-const ehAntigo = v => canalDe(v)==='Vendedores' && !vendedoresAtivos().set.has(v);
+const ehAntigo = v => { const base=Object.keys(VEND_GELATOS).find(k=>VEND_GELATOS[k]===v)||v; return canalDe(base)==='Vendedores' && !vendedoresAtivos().set.has(base); };
 const nomeVend = v => ehAntigo(v) ? v+' (antigo)' : v;
 /* dia de corte do mês em aberto: compara sempre "até o mesmo dia" */
 function corteDoMes(L, ym){ let mx=0; L.forEach(n=>{ if(n.ym===ym && n.dia>mx) mx=n.dia; }); return mx; }
@@ -4563,7 +4590,7 @@ function compute(){
   const rank=monthScoped.map(r=>{
     const metaEff = getMetaOverride(ano,mes,'__all',r.vendedor) ?? r.meta;
     return {v:r.vendedor,grupo:r.grupo,venda:r.venda,meta:metaEff,
-      pct:metaEff? r.venda/metaEff*100:null, semanas:r.semanas, cat:r.partes? splitVendCat(r, marcaDoFiltro()) : null};
+      pct:metaEff? r.venda/metaEff*100:null, semanas:r.semanas, cat:(r.partes && !r.catParte)? splitVendCat(r, marcaDoFiltro()) : null};
   }).sort((a,b)=>b.venda-a.venda);
 
   // desempenho diário — só existe pra meses lançados no formato novo (por dia).
@@ -5038,7 +5065,7 @@ function renderConfig(k){
 
   let html='<table class="cfg-table"><thead><tr><th>Vendedor</th><th>Meta</th></tr></thead><tbody>';
   const itensCfg=[]; nomes.forEach(nome=>{ const r=porVend[nome];
-    if(r.partes) r.partes.forEach((p,i)=>itensCfg.push({rotulo:nome+(i===0?' · meta picolé':' · meta sorvetes'), vend:p.linha, plan:p.metaPlan}));
+    if(r.partes && r.partes.length) r.partes.forEach(p=>itensCfg.push({rotulo: r.catParte? nome+(r.catParte==='pic'?' (picolé)':'') : nome+(p.linha===vendK(nome)?' · meta picolé':' · meta sorvetes'), vend:p.linha, plan:p.metaPlan}));
     else itensCfg.push({rotulo:nome, vend:nome, plan:r.meta}); });
   itensCfg.forEach(it=>{
     const override = metaOverrideRaw(k.ano,k.mes,'__all',it.vend);
