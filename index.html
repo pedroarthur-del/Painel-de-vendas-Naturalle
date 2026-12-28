@@ -3266,16 +3266,18 @@ function renderCampanha(){
     return;
   }
   const hoje=new Date(), atual=hoje.getFullYear()*12+hoje.getMonth()+1;
-  if(!campUI.mes){
+  if(!campUI.mes || (campUI.mesAuto && !campUI.mesAutoComDados)){
     // mês que acabou de virar e ainda sem venda lançada: abre no mês que fechou (com os cupons apurados)
     const temVenda=(a,mm)=>(RECS_ALL||[]).some(r=>r.ano===a && r.mes===mm && r.venda>0);
     let m=camp.meses.find(([a,mm])=>a*12+mm===atual);
     const ant=camp.meses.filter(([a,mm])=>a*12+mm<atual).pop();
     if(m && ant && !temVenda(m[0],m[1])) m=ant;
-    m=m||ant||camp.meses[0]; campUI.mes=m[0]+'_'+m[1]; }
+    m=m||ant||camp.meses[0]; campUI.mes=m[0]+'_'+m[1];
+    // escolhido sem os dados carregados (aba aberta direto pelo link): escolhe de novo quando os dados chegarem
+    campUI.mesAuto=true; campUI.mesAutoComDados=(RECS_ALL||[]).length>0; }
   $('#campMes').hidden=false;
   $('#campMes').innerHTML=camp.meses.map(([a,m])=>`<button type="button" data-m="${a}_${m}" class="${campUI.mes===a+'_'+m?'on':''}">${MESES_L[m-1].replace(/^./,c=>c.toUpperCase())}</button>`).join('');
-  campAll('#campMes button').forEach(b=>b.onclick=()=>{ campUI.mes=b.dataset.m; renderCampanha(); });
+  campAll('#campMes button').forEach(b=>b.onclick=()=>{ campUI.mes=b.dataset.m; campUI.mesAuto=false; renderCampanha(); });
   if(!RECS_ALL){ el.innerHTML='<div class="camp-vazio">Carregando os dados de vendas…</div>'; return; }
   if(!CAMP_CFG){ el.innerHTML=`<div class="camp-vazio"><b>Não consegui ler a aba "Corridinha do Sorvete" da planilha.</b><p>${CAMP_ERRO||''}</p></div>`; return; }
   const [ano,mes]=campUI.mes.split('_').map(Number), K=computeCorridinha(ano,mes), mL=MESES_L[mes-1];
