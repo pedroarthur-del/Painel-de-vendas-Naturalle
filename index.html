@@ -1611,7 +1611,7 @@ const GRUPO1_CASA = 'Grupo 1 — Vendedores da Casa';
 const GRUPO2_REP  = 'Grupo 2 — Representantes / Food Service';
 const GRUPO3_CANAIS = 'iFood e Venda Direta';   // até 28/12/2026 era "Outros Canais" (metas antigas continuam valendo, ver metaOverrideKey)
 const GRUPO4_DIST = 'Distribuidores';            // só Foco Distribuidora e Natural Mossoró Distribuidora (ver separarDistribuidores)
-const ehCanal = r => r && (ehCanal(r) || r.grupo===GRUPO4_DIST);
+const ehCanal = r => !!r && (r.grupo===GRUPO3_CANAIS || r.grupo===GRUPO4_DIST);
 const GRUPO1_NAMES = ['ALLYSON','ALLYSSON','GENESIA','LAUDEMIR','REBECA','GLEICY','RODRIGO'];
 const GRUPO2_NAMES = ['RODRIGO SORVETES','RAIMUNDO JR','RAIMUNDO','PAULO SERGIO','PAULO SÉRGIO'];
 function classifyGrupo(vendedor, blockGrupo){
