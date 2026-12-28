@@ -3127,7 +3127,10 @@ $('#rmrForm').onsubmit=async e=>{
      Carteira = lojas que compraram com o vendedor nos 2 meses anteriores (fechada no início do mês).
    • Turbo: bateu a meta das duas quinzenas, o total de cupons do mês dobra.
    Quinzenas por dias úteis (seg–sex), sem feriados: 02, 15 e 20/11 · 08 (Fortaleza) e 25/12.
+   Mudança de 28/12/2026 (vale para dezembro em diante; novembro fica como fechou):
+   • sem turbo das quinzenas · cada cliente novo vale 6 cupons (dobrado).
    ===================================================================================== */
+const campRegra = (ano, mes) => (ano*100+mes >= 202612) ? {cupNovo:6, turbo:false} : {cupNovo:1, turbo:true};
 const campAll=s=>[...document.querySelectorAll(s)];
 const CAMPANHAS = [
   { id:'corridinha', nome:'Corridinha do Sorvete', ini:[2026,11,3], fim:[2026,12,31], meses:[[2026,11],[2026,12]],
@@ -3216,20 +3219,21 @@ function computeCorridinha(ano, mes){
       pos={ base:base.size, positiv, pct:p, cupons:faixa[1], prox: prox? {lim:prox[0], cupons:prox[1], faltam:Math.max(1,Math.ceil(prox[0]/100*base.size-1e-9)-positiv)} : null, forasDaBase };
     }
     const cupPos = pos ? pos.cupons : 0;
-    const sub = cupMeta + (c.novos||0) + cupPos;
-    const turbo = q1ok && q2ok;
+    const RG = campRegra(ano, mes), cupNovos = (c.novos||0)*RG.cupNovo;
+    const sub = cupMeta + cupNovos + cupPos;
+    const turbo = RG.turbo && q1ok && q2ok;
     const total = sub * (turbo?2:1);
     const ritmoDia = duFeitos ? venda/duFeitos : 0;
     const proj = fechado ? venda : venda + ritmoDia*duResta;
     const projPct = meta ? proj/meta*100 : null;
     const falta95 = meta ? Math.max(0, meta*0.95-venda) : null;
     return { ...c, cor:CAMP_CORES[i%CAMP_CORES.length], venda, meta, pct, v1, v2, mq1, mq2, q1ok, q2ok, q1fim, q2fim, apto,
-      cupMeta, cupPos, pos, sub, turbo, total, proj, projPct, falta95, porDiaFalta: falta95 && duResta ? falta95/duResta : null };
+      cupMeta, cupPos, cupNovos, pos, sub, turbo, total, proj, projPct, falta95, porDiaFalta: falta95 && duResta ? falta95/duResta : null };
   });
   const aptos=linhas.filter(l=>l.apto), totCup=sum(aptos,l=>l.total);
   aptos.forEach(l=>l.chance = totCup? l.total/totCup*100 : 0);
   const esperadoHoje = duTot ? duFeitos/duTot*100 : 0;
-  return { ano, mes, linhas, du1, du2, duTot, duFeitos, duResta, fechado, futuro, dataAte, esperadoHoje, totCup, temBase, temMes, m1, m2, notasOk: !!notas };
+  return { ano, mes, linhas, du1, du2, duTot, duFeitos, duResta, fechado, futuro, dataAte, esperadoHoje, totCup, temBase, temMes, m1, m2, notasOk: !!notas, regra: campRegra(ano, mes) };
 }
 
 /* ---------- bonequinho picolé (SVG) ---------- */
@@ -3324,12 +3328,12 @@ function renderCampanha(){
         ${!K.fechado && l.projPct!=null ? `<div class="cp-proj">No ritmo de hoje fecha em <b>${numBRc(l.projPct,0)}%</b>${!l.apto && l.porDiaFalta? ` · precisa de ${BRL.format(l.porDiaFalta)} por dia útil para chegar a 95%`:''}</div>`:''}</div>
       <ul class="cp-cupons">
         <li><span>Meta${l.pct!=null && l.pct<95?' <small>(conta a partir de 95%)</small>':''}</span><b>${l.cupMeta}</b></li>
-        <li><span>Clientes novos <small>(lançados pelo supervisor)</small></span><b>${l.novos||0}</b></li>
+        <li><span>Clientes novos <small>(${l.novos||0} ${(l.novos||0)===1?'cliente':'clientes'} × ${K.regra.cupNovo} ${K.regra.cupNovo===1?'cupom':'cupons'})</small></span><b>${l.cupNovos}</b></li>
         <li><span>Positivação <small>${posTxt}</small></span><b>${l.cupPos}</b></li>
-        <li class="tb ${l.turbo?'on':''}"><span>Turbo das quinzenas</span><b>${l.turbo?'×2':'—'}</b></li>
+        ${K.regra.turbo? `<li class="tb ${l.turbo?'on':''}"><span>Turbo das quinzenas</span><b>${l.turbo?'×2':'—'}</b></li>`:''}
       </ul>
       ${posProx?`<p class="cp-dica">${posProx}</p>`:''}
-      <div class="cp-qz">${qz(l.v1,l.mq1,l.q1ok,l.q1fim,'1ª quinzena')}${qz(l.v2,l.mq2,l.q2ok,l.q2fim,'2ª quinzena')}</div>
+      ${K.regra.turbo? `<div class="cp-qz">${qz(l.v1,l.mq1,l.q1ok,l.q1fim,'1ª quinzena')}${qz(l.v2,l.mq2,l.q2ok,l.q2fim,'2ª quinzena')}</div>`:''}
       ${l.apto && K.totCup ? `<p class="cp-chance">Chance no sorteio hoje: <b>${numBRc(l.chance,0)}%</b></p>`:''}
     </article>`;
   }).join('');
@@ -3339,7 +3343,7 @@ function renderCampanha(){
   el.innerHTML = `
     <div class="camp-top">
       <div><h2>Corridinha do Sorvete · ${mL}</h2><p class="desc">${statusDia}${premio?` · Prêmio do mês: <b>${premio}</b>`:''}</p></div>
-      <div class="camp-placar"><div><b>${aptos.length}</b><span>no sorteio</span></div><div><b>${K.totCup}</b><span>cupons valendo</span></div><div><b>${K.linhas.filter(l=>l.turbo).length}</b><span>com turbo ×2</span></div></div>
+      <div class="camp-placar"><div><b>${aptos.length}</b><span>no sorteio</span></div><div><b>${K.totCup}</b><span>cupons valendo</span></div>${K.regra.turbo? `<div><b>${K.linhas.filter(l=>l.turbo).length}</b><span>com turbo ×2</span></div>`:''}</div>
     </div>
     ${pista}
     <div class="camp-duo">
@@ -3350,9 +3354,9 @@ function renderCampanha(){
     <details class="camp-regras"><summary>Como funcionam os cupons</summary>
       <ul><li><b>Porta de entrada:</b> só entra no sorteio quem fecha o mês com pelo menos 95% da meta.</li>
       <li><b>Meta:</b> 95% = 5 cupons, 96% = 6, 100% = 10, sem teto. Só contam pontos inteiros.</li>
-      <li><b>Clientes novos:</b> 1 cupom por cliente novo aberto no mês (lançado pelo supervisor na planilha).</li>
+      <li><b>Clientes novos:</b> ${K.regra.cupNovo} ${K.regra.cupNovo===1?'cupom':'cupons'} por cliente novo aberto no mês (lançado pelo supervisor na planilha).</li>
       <li><b>Positivação:</b> lojas que compraram com o vendedor em ${MESES_L[K.m2[1]-1]} ou ${MESES_L[K.m1[1]-1]} e voltaram a comprar em ${mL}. 65–69% = 2 cupons · 70–74% = 3 · 75–79% = 4 · 80% ou mais = 5.</li>
-      <li><b>Turbo:</b> bateu a meta das duas quinzenas (1ª: ${K.du1} dias úteis · 2ª: ${K.du2} dias úteis), o total de cupons dobra.</li>
+      ${K.regra.turbo? `<li><b>Turbo:</b> bateu a meta das duas quinzenas (1ª: ${K.du1} dias úteis · 2ª: ${K.du2} dias úteis), o total de cupons dobra.</li>`:''}
       <li>Enquanto não chega a 95%, os cupons ficam guardados e só passam a valer quando o vendedor entra no sorteio.</li></ul></details>`;
   requestAnimationFrame(()=>requestAnimationFrame(()=>{
     campAll('#campBody .rastro').forEach(r=>r.style.width=r.dataset.w);
