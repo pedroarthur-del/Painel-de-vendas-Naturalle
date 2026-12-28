@@ -172,6 +172,9 @@
   .grid{display:grid; gap:14px; grid-template-columns:1fr; margin-bottom:14px}
   .row2{display:grid; gap:14px; grid-template-columns:1fr 1fr; margin-bottom:14px}
   .row3{display:grid; gap:14px; grid-template-columns:1fr 1fr 1fr; margin-bottom:14px}
+  .row4{display:grid; gap:14px; grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px}
+  @media (max-width:1100px){ .row4{grid-template-columns:repeat(2,minmax(0,1fr))} }
+  @media (max-width:560px){ .row4{grid-template-columns:minmax(0,1fr)} }
   .panel{background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
     padding:16px 18px 18px; box-shadow:var(--shadow)}
   .panel h2{margin:0 0 2px; font-size:15px; letter-spacing:-.01em; color:var(--ink)}
@@ -848,8 +851,9 @@
 
     <div id="tabGeral">
 
-    <div class="row3" id="rowCanais">
+    <div class="row4" id="rowCanais">
       <div class="panel"><div class="kpistat" id="kpiCanalVend"></div></div>
+      <div class="panel"><div class="kpistat" id="kpiCanalDistrib"></div></div>
       <div class="panel"><div class="kpistat" id="kpiCanalDist"></div></div>
       <div class="panel"><div class="kpistat" id="kpiCanalTot"></div></div>
     </div>
@@ -928,13 +932,13 @@
 
     <div class="row2">
       <div class="panel">
-        <h2>Faturamento por marca — Outros Canais <span class="badge-warn">cobertura parcial</span></h2>
-        <p class="desc" id="marcaDesc">Naturalle (JMJ) x Selecto (JSM). Só cobre o grupo Outros Canais (distribuidor/iFood) — a Equipe Comercial (Grupo 1 e 2) não tem marca identificada na fonte de dados.</p>
+        <h2>Faturamento por marca — Distribuidores, iFood e Venda Direta <span class="badge-warn">cobertura parcial</span></h2>
+        <p class="desc" id="marcaDesc">Naturalle (JMJ) x Selecto (JSM). Só cobre os grupos Distribuidores e iFood e Venda Direta — a Equipe Comercial (Grupo 1 e 2) não tem marca identificada na fonte de dados.</p>
         <div class="cbox donut" id="cMarcaBox"><canvas id="cMarca"></canvas></div>
       </div>
       <div class="panel">
         <h2>Faturamento por grupo</h2>
-        <p class="desc">Grupo 1 (casa) x Grupo 2 (representantes) x Outros Canais — mês selecionado.</p>
+        <p class="desc">Grupo 1 (casa) x Grupo 2 (representantes) x Distribuidores x iFood e Venda Direta — mês selecionado.</p>
         <div class="cbox donut"><canvas id="cGrupoShare"></canvas></div>
       </div>
     </div>
@@ -993,7 +997,7 @@
 
           <div class="cfg-section">
             <h3>Por marca <span class="badge-warn">em breve</span></h3>
-            <div class="cfg-soon">Ainda não temos o faturamento quebrado por marca (Naturalle x Selecto) pra todo mundo — só pro grupo Outros Canais. Quando isso existir, a meta por marca entra aqui.</div>
+            <div class="cfg-soon">Ainda não temos o faturamento quebrado por marca (Naturalle x Selecto) pra todo mundo — só para Distribuidores e iFood e Venda Direta. Quando isso existir, a meta por marca entra aqui.</div>
           </div>
 
           <div class="cfg-section">
@@ -1022,7 +1026,7 @@
         <div class="panel">
           <div class="prod-head">
             <div><h2 id="prodTitulo">Produtos</h2></div>
-            <label class="prod-cat">Categoria <select id="prodCat"><option value="__all">Todas</option><option>Picolés</option><option>Sorvetes 420g</option><option>Gelatos, Sorvetes e Sorbets</option></select></label>
+            <label class="prod-cat">Categoria <select id="prodCat"><option value="__all">Todas</option><option>Picolés</option><option>Sorvetes 420g</option><option>Gelatos, Sorvetes e Sorbets</option><option>Taxas e Embalagens</option></select></label>
             <div class="prod-met" id="prodMetrica" role="group" aria-label="Medir por">
               <button type="button" data-m="valor" class="on">R$</button><button type="button" data-m="qtde">Unidades</button>
             </div>
@@ -1340,12 +1344,14 @@ function parseFeriadosInput(str){
 const META_LS_KEY='naturalle_meta_overrides';
 function loadMetaOverrides(){ try{ const raw=localStorage.getItem(META_LS_KEY); return raw? JSON.parse(raw):{}; }catch(e){ return {}; } }
 let metaOverrides=loadMetaOverrides();
-function metaOverrideKey(ano,mes,grupo,vend){ return ano+'_'+mes+'_'+grupo+'_'+vend; }
+function metaOverrideKey(ano,mes,grupo,vend){ if(grupo==='iFood e Venda Direta') grupo='Outros Canais'; return ano+'_'+mes+'_'+grupo+'_'+vend; }
 /* vendedor com 2 usuários no Questor: ver unificarRecs */
 const VEND_GELATOS = {'RODRIGO':'RODRIGO · GELATOS'};       // separação picolé × gelato (ver separarPicoleGelato)
-const META_LINHA = {'RODRIGO · GELATOS':'RODRIGO SORVETES'};   // meta do registro de gelatos = meta dessa linha
+const META_LINHA = {'RODRIGO · GELATOS':'RODRIGO SORVETES',      // meta do registro de gelatos = meta dessa linha
+  'JMJ (VENDA DIRETA)':'JMJ (VENDA DIRETA / DISTRIBUIDORES)', 'JSM (VENDA DIRETA)':'JSM (VENDA DIRETA / DISTRIBUIDORES)'};  // linhas renomeadas em 28/12/2026
 const VEND_PARTES = {'RODRIGO':['RODRIGO','RODRIGO SORVETES']};           // [linha do picolé, linha dos sorvetes]
-const VEND_UNIFICA = {'RODRIGO SORVETES':'RODRIGO'};
+const VEND_UNIFICA = {'RODRIGO SORVETES':'RODRIGO',
+  'JMJ (VENDA DIRETA / DISTRIBUIDORES)':'JMJ (VENDA DIRETA)', 'JSM (VENDA DIRETA / DISTRIBUIDORES)':'JSM (VENDA DIRETA)'};
 const vendK = v => stripAccents(NORM(v));
 const unificaVend = v => VEND_UNIFICA[vendK(v)] || v;
 function metaOverrideRaw(ano,mes,grupo,vend){
@@ -1430,7 +1436,7 @@ function unificarRecs(recs){
   const out=[], idx={};
   recs.forEach(r=>{
     const u=unificaVend(r.vendedor), uk=vendK(u);
-    if(!VEND_PARTES[uk]){ out.push(r); return; }
+    if(!VEND_PARTES[uk]){ out.push(u!==r.vendedor? {...r, vendedor:u} : r); return; }
     const k=r.ano+'|'+r.mes+'|'+uk;
     let m=idx[k];
     if(!m){ m=idx[k]={...r, vendedor:uk, grupo:classifyGrupo(uk,'Equipe Comercial'), marca:'-', venda:0, meta:null, semanas:[], dias:null, partes:[]}; out.push(m); }
@@ -1452,7 +1458,7 @@ function unificarRecs(recs){
 function splitVendCat(r, marca){
   const pp=r.partes||[], mP=(pp[0]||{}).meta||null, mS=(pp[1]||{}).meta||null;
   const its=(PRODUTOS.itens||[]).filter(d=>d.vendedor===r.vendedor && d.ano===r.ano && d.mes===r.mes && (!marca || d.marca===marca));
-  const tot=sum(its,d=>d.valor), pic=sum(its.filter(d=>categoria(d.produto)===CAT_PIC),d=>d.valor);
+  const itsP=its.filter(d=>categoria(d.produto)!==CAT_TAX), tot=sum(itsP,d=>d.valor), pic=sum(itsP.filter(d=>categoria(d.produto)===CAT_PIC),d=>d.valor);
   if(tot>0) return {pic:r.venda*pic/tot, sorv:r.venda*(1-pic/tot), metaPic:mP, metaSorv:mS, fonte:'itens'};
   return {pic:(pp[0]||{}).venda||0, sorv:(pp[1]||{}).venda||0, metaPic:mP, metaSorv:mS, fonte:'linhas'};
 }
@@ -1475,6 +1481,54 @@ function separarPicoleGelato(recs, marca){
       partes:pp[1]? [pp[1]] : [], meta:(pp[1]&&pp[1].meta)||null, marca:'-'};
     out.push(pic); if(gel.venda>0.005 || gel.meta) out.push(gel);
   });
+  return out;
+}
+/* Distribuidores (28/12/2026, pedido do Valmir): só os clientes Foco Distribuidora e Natural Mossoró Distribuidora.
+   Eles são faturados pelas linhas JMJ/JSM (VENDA DIRETA / DISTRIBUIDORES); o painel tira as notas deles dessas linhas
+   (por dia, pelas notas) e cria uma linha por distribuidor no grupo "Distribuidores". O que sobra nas linhas vira
+   "JMJ (VENDA DIRETA)" / "JSM (VENDA DIRETA)", no grupo "iFood e Venda Direta". O total não muda. */
+const DIST_CLIENTES = [[/FOCO DISTRIBUIDORA/, 'FOCO DISTRIBUIDORA'], [/NATURAL MOSSORO/, 'NATURAL MOSSORÓ DISTRIBUIDORA']];
+const DIST_NOMES = DIST_CLIENTES.map(x=>stripAccents(x[1]));
+const ehLinhaVD = v => /VENDA DIRETA/.test(vendK(v));
+function distDoCliente(cli){ const c=stripAccents(NORM(cli)); const h=DIST_CLIENTES.find(([re])=>re.test(c)); return h? h[1] : null; }
+/* notas e itens: venda de distribuidor pela linha de venda direta passa a ter o distribuidor como "vendedor" */
+function marcarDistribuidoresNotas(){
+  const docs={};
+  if(CARTEIRA && CARTEIRA.status==='ok') [CARTEIRA.atual||[], CARTEIRA.anterior||[]].forEach(L=>L.forEach(n=>{
+    const d=ehLinhaVD(n.vendedor) && distDoCliente(n.cliente); if(!d) return;
+    n.linhaVD=n.vendedor; n.vendedor=d; docs[n.marca+'|'+n.doc]=d; }));
+  if(PRODUTOS && PRODUTOS.status==='ok') PRODUTOS.itens.forEach(it=>{ const d=docs[it.marca+'|'+it.doc]; if(d && ehLinhaVD(it.vendedor)){ it.linhaVD=it.vendedor; it.vendedor=d; } });
+  _NOTAS={ref:null, lista:[]};
+}
+/* linhas da aba Vendas: tira o distribuidor da linha de venda direta, dia a dia, e cria a linha dele */
+function separarDistribuidores(recs, marca){
+  if(!recs || !CARTEIRA || CARTEIRA.status!=='ok') return recs;
+  const mov={};   // ano|mes|linha → {dist → [dias]}
+  [...(CARTEIRA.atual||[]), ...(CARTEIRA.anterior||[])].forEach(n=>{
+    if(!n.linhaVD || (marca && n.marca!==marca)) return;
+    const k=n.ano+'|'+n.mes+'|'+vendK(n.linhaVD), m=mov[k]||(mov[k]={}), a=m[n.vendedor]||(m[n.vendedor]=new Array(32).fill(0));
+    a[n.dia||1]+=n.valor||0;
+  });
+  const out=[], novos={};
+  recs.forEach(r=>{
+    const m=ehLinhaVD(r.vendedor) && mov[r.ano+'|'+r.mes+'|'+vendK(r.vendedor)];
+    if(!m){ out.push(r); return; }
+    const dias=(r.dias||[]).map(d=>({...d})); let tirado=0;
+    Object.keys(m).forEach(dist=>{
+      const a=m[dist], nd=novos[r.ano+'|'+r.mes+'|'+dist]||(novos[r.ano+'|'+r.mes+'|'+dist]={ano:r.ano, mes:r.mes, vendedor:dist, grupo:GRUPO4_DIST, marca:'Distribuidores', meta:null, venda:0, dias:[], semanas:[]});
+      if(r.dias){ dias.forEach(d=>{ const x=Math.min(a[d.dia]||0, Math.max(0,d.valor)); if(x>0){ d.valor-=x; tirado+=x; nd.venda+=x;
+        const y=nd.dias.find(z=>z.dia===d.dia); if(y) y.valor+=x; else nd.dias.push({dia:d.dia, valor:x}); } }); }
+      else { const x=Math.min(a.reduce((p,q)=>p+q,0), Math.max(0,r.venda-tirado)); tirado+=x; nd.venda+=x; nd.dias=null; }
+    });
+    const nr={...r, venda:Math.max(0,r.venda-tirado)};
+    if(r.dias){ nr.dias=dias; nr.semanas=synthesizeSemanasFromDias(dias, r.ano, r.mes); }
+    else if(r.semanas && r.venda) nr.semanas=r.semanas.map(v=>v*nr.venda/r.venda);
+    out.push(nr);
+  });
+  Object.values(novos).forEach(nd=>{ if(nd.venda<=0.005) return;
+    if(nd.dias){ nd.dias.sort((a,b)=>a.dia-b.dia); const dm=new Date(nd.ano,nd.mes,0).getDate(), full=[]; for(let d=1; d<=dm; d++){ const y=nd.dias.find(z=>z.dia===d); full.push({dia:d, valor:y?y.valor:0}); } nd.dias=full; nd.semanas=synthesizeSemanasFromDias(full, nd.ano, nd.mes); }
+    else nd.semanas=[nd.venda];
+    out.push(nd); });
   return out;
 }
 const marcaDoFiltro = () => state.empresa==='naturalle'?'NATURALLE':state.empresa==='selecto'?'SELECTO':null;
@@ -1555,7 +1609,9 @@ function mesFromName(name){
 /* ---------- classificação de grupo (casa / representantes / outros canais) ---------- */
 const GRUPO1_CASA = 'Grupo 1 — Vendedores da Casa';
 const GRUPO2_REP  = 'Grupo 2 — Representantes / Food Service';
-const GRUPO3_CANAIS = 'Outros Canais';
+const GRUPO3_CANAIS = 'iFood e Venda Direta';   // até 28/12/2026 era "Outros Canais" (metas antigas continuam valendo, ver metaOverrideKey)
+const GRUPO4_DIST = 'Distribuidores';            // só Foco Distribuidora e Natural Mossoró Distribuidora (ver separarDistribuidores)
+const ehCanal = r => r && (ehCanal(r) || r.grupo===GRUPO4_DIST);
 const GRUPO1_NAMES = ['ALLYSON','ALLYSSON','GENESIA','LAUDEMIR','REBECA','GLEICY','RODRIGO'];
 const GRUPO2_NAMES = ['RODRIGO SORVETES','RAIMUNDO JR','RAIMUNDO','PAULO SERGIO','PAULO SÉRGIO'];
 function classifyGrupo(vendedor, blockGrupo){
@@ -1702,6 +1758,8 @@ async function carregarDados(manual){
     try{ curarEmpresas(); }catch(e){ console.error('conferência por empresa', e); }
     try{ RECS_ALL=separarPicoleGelato(RECS_ALL, null); RECS_NAT=separarPicoleGelato(RECS_NAT,'NATURALLE'); RECS_SEL=separarPicoleGelato(RECS_SEL,'SELECTO'); }
     catch(e){ console.error('separação picolé × gelato', e); }
+    try{ marcarDistribuidoresNotas(); RECS_ALL=separarDistribuidores(RECS_ALL, null); RECS_NAT=separarDistribuidores(RECS_NAT,'NATURALLE'); RECS_SEL=separarDistribuidores(RECS_SEL,'SELECTO'); }
+    catch(e){ console.error('separação dos distribuidores', e); }
 
     lastMeta={filename:'Google Sheets (ao vivo)', savedAt:Date.now()};
     const lidoEm = DADOS_API.em ? new Date(DADOS_API.em) : new Date();
@@ -2687,10 +2745,10 @@ function rmrDados(ano, mes, metaEmpresa){
       ritmo.diaMeta = meta ? (ritmo.atu.findIndex(v=>v>=meta)+1)||null : null;
     }
     // ranking da equipe comercial (sem os canais)
-    const equipe=k.rank.filter(r=>r.grupo!==GRUPO3_CANAIS);
+    const equipe=k.rank.filter(r=>!ehCanal(r));
     const vendAnt={}; (RECS_ALL||[]).filter(r=>r.ano===pm.ano&&r.mes===pm.mes).forEach(r=>{ vendAnt[r.vendedor]=(vendAnt[r.vendedor]||0)+r.venda; });
     equipe.forEach(r=>{ r.ant=vendAnt[r.vendedor]??null; r.varAnt = r.ant? (r.venda/r.ant-1)*100 : null; });
-    const canais=k.rank.filter(r=>r.grupo===GRUPO3_CANAIS);
+    const canais=k.rank.filter(r=>ehCanal(r));
 
     // notas: ticket, pedidos, carteira
     const notas=rmrNotas();
@@ -2920,7 +2978,7 @@ async function gerarRMR(opt){
 
   /* 5 · desempenho diário */
   { const s=novo('BLOCO 1','Desempenho diário por vendedor','Dia útil avaliado: seg–sex, sem feriados. Meta do dia = meta do mês ÷ dias úteis. Fonte: lançamento diário da aba Vendas.');
-    const ls=D.diario? D.diario.linhas.filter(l=>l.grupo!==GRUPO3_CANAIS) : [];
+    const ls=D.diario? D.diario.linhas.filter(l=>!ehCanal(l)) : [];
     if(ls.length){
       subt(s,'Dias úteis de cada vendedor',XL,1.5,7.3);
       const lab=ls.map(l=>l.vendedor), ac=ls.map(l=>l.metaDia!=null? l.diasAvaliados-l.diasZerados-l.diasAbaixo : l.diasAvaliados-l.diasZerados);
@@ -3130,7 +3188,10 @@ function computeCorridinha(ano, mes){
   const temMes = notas && notas.some(d=>d.ano===ano&&d.mes===mes);
 
   const linhas=cfg.map((c,i)=>{
-    const rs=recs.filter(r=>c.linhas.includes(stripAccents(NORM(r.vendedor))));
+    // na campanha o Rodrigo conta tudo o que vendeu: o picolé ("RODRIGO") e os gelatos ("RODRIGO · GELATOS")
+    const nomesRec = r => { const n=stripAccents(NORM(r.vendedor)), base=Object.keys(VEND_GELATOS).find(k=>VEND_GELATOS[k]===r.vendedor);
+      return base ? [n, base, ...(VEND_PARTES[base]||[])] : [n]; };
+    const rs=recs.filter(r=>nomesRec(r).some(x=>c.linhas.includes(x)));
     const venda=sum(rs,r=>r.venda);
     const porDia=Array(diasMes+1).fill(0); rs.forEach(r=>(r.dias||[]).forEach(d=>{ if(d.dia<=diasMes) porDia[d.dia]+=d.valor; }));
     const v1=porDia.slice(1,16).reduce((a,b)=>a+b,0), v2=porDia.slice(16).reduce((a,b)=>a+b,0);
@@ -3553,7 +3614,7 @@ function renderCanais(){
   const ant=RECS.filter(r=>r.ano===pAno && r.mes===pMes);
   const corte=(()=>{ let mx=0; mesR.forEach(r=>(r.dias||[]).forEach(d=>{ if(d.valor) mx=Math.max(mx,d.dia); })); return mx; })();
   const ateCorte=r=> r.dias ? sum(r.dias.filter(d=>d.dia<=corte), d=>d.valor) : r.venda;
-  const vend=r=>r.grupo!==GRUPO3_CANAIS, can=r=>r.grupo===GRUPO3_CANAIS;
+  const vend=r=>!ehCanal(r), dist=r=>r.grupo===GRUPO4_DIST, can=r=>r.grupo===GRUPO3_CANAIS;
   const bloco=(id, cap, f)=>{
     const rs=mesR.filter(f), v=sum(rs,r=>r.venda), meta=sum(rs.filter(r=>r.meta!=null),r=>r.meta);
     const tot=sum(mesR,r=>r.venda), sh=tot? v/tot*100 : 0;
@@ -3563,7 +3624,8 @@ function renderCanais(){
       ${va!=null?`<div class="ksub"><span class="${cartCls(va)}">${cartPct(va)}</span> vs ${MESES[pMes-1]} até o dia ${corte}</div>`:''}`;
   };
   bloco('#kpiCanalVend','Faturamento dos vendedores', vend);
-  bloco('#kpiCanalDist','Distribuidores, iFood e venda direta', can);
+  bloco('#kpiCanalDistrib','Distribuidores', dist);
+  bloco('#kpiCanalDist','iFood e venda direta', can);
   bloco('#kpiCanalTot','Faturamento total', ()=>true);
   animar(box);
 }
@@ -3572,7 +3634,7 @@ function renderCanais(){
 /* Modelo 2 (dez/2026): o percentual sai direto da faixa de atingimento.
    Vendedores: faturamento sem imposto × % da faixa (meta individual).
    Supervisor: faixa pelo atingimento da equipe; % sobre o sorvete dele, sobre o picolé (vendedores + o dele) e sobre os representantes.
-   Distribuidores, iFood e venda direta (Outros Canais) ficam fora da base e do atingimento. */
+   Distribuidores e iFood e Venda Direta ficam fora da base e do atingimento. */
 const REMUN_PADRAO = { modelo:2, publicada:false,
   vendedor:{ fixo:0, bonusMeta:0, faixas:[{de:0,pct:0.5},{de:80.01,pct:1},{de:90,pct:1.2},{de:100,pct:1.5}] },
   individuais:{},
@@ -3610,7 +3672,7 @@ function remunLinha(rgIn, r){
 /* supervisor: atingimento da equipe (picolé: vendedores da casa + o picolé dele + representantes) */
 function remunSupervisor(rgIn, linhas){
   const rg=remNormalizar(rgIn), s=rg.supervisor;
-  const ls=(linhas||[]).filter(r=>r.grupo!==GRUPO3_CANAIS), kP=remNK(s.linhaPicole), kS=remNK(s.linhaSorvete), kU=remNK(unificaVend(s.linhaPicole));
+  const ls=(linhas||[]).filter(r=>!ehCanal(r)), kP=remNK(s.linhaPicole), kS=remNK(s.linhaSorvete), kU=remNK(unificaVend(s.linhaPicole));
   const ehSup = r => !!r.catParte || [kP,kS,kU].includes(remNK(r.vendedor));
   // o que ele vendeu se divide por produto (Itens): picolé paga o % do picolé, gelato/sorbet/pote o % do sorvete
   const sorv=[], picSup=[];
@@ -3646,7 +3708,7 @@ const nBR2 = v => v==null||v==='' ? '' : (+v).toLocaleString('pt-BR',{minimumFra
 function renderRemuneracao(){
   const el=$('#remBody'); if(!el) return;
   const rgSrv=DADOS_API && DADOS_API.remun, {ano,mes}=state;
-  const linhas=(RECS_ALL||[]).filter(r=>r.ano===ano && r.mes===mes && r.grupo!==GRUPO3_CANAIS);
+  const linhas=(RECS_ALL||[]).filter(r=>r.ano===ano && r.mes===mes && !ehCanal(r));
   if(MODO_VENDEDOR()){
     if(!rgSrv){ el.innerHTML=`<div class="panel rem-vazio"><h2>Sua remuneração</h2><p class="cart-take">A política de comissão de ${MESES_L[mes-1]} ainda está sendo definida pela diretoria. Assim que for publicada, você acompanha aqui quanto já ganhou e quanto falta para a próxima faixa.</p></div>`; return; }
     const rg=remNormalizar(rgSrv), ls=linhas.map(r=>remunLinha(rg,r)).filter(l=>!l.sup), tot=sum(ls,l=>l.total), venda=sum(ls,l=>l.venda), meta=sum(ls.filter(l=>l.meta),l=>l.meta);
@@ -3744,7 +3806,7 @@ function semanasDoMes(ano,mes){
   return out.filter(s=>s.de<=s.ate);
 }
 function resultadoSemana(ano,mes,sem){
-  const rs=(RECS_ALL||[]).filter(r=>r.ano===ano && r.mes===mes && r.grupo!==GRUPO3_CANAIS);
+  const rs=(RECS_ALL||[]).filter(r=>r.ano===ano && r.mes===mes && !ehCanal(r));
   const linhas=rs.map(r=>{ const dias=r.dias||[]; const naSemana=sum(dias.filter(d=>d.dia>=sem.de && d.dia<=sem.ate), d=>d.valor), ate=sum(dias.filter(d=>d.dia<=sem.ate), d=>d.valor);
     return {nome:r.vendedor, semana:naSemana, mes:ate, meta:r.meta, pct:r.meta? ate/r.meta*100 : null}; }).filter(l=>l.mes>0 || l.meta);
   linhas.sort((a,b)=>(b.pct??-1)-(a.pct??-1) || b.mes-a.mes);
@@ -3761,7 +3823,7 @@ function textoSemana(ano,mes,sem,R){
 }
 /* pessoas que aparecem no filtro: participantes da Corridinha (juntam linhas, ex.: Rodrigo) + demais vendedores */
 function semPessoas(ano,mes){
-  const linhasMes=[...new Set((RECS_ALL||[]).filter(r=>r.ano===ano && r.mes===mes && r.grupo!==GRUPO3_CANAIS).map(r=>stripAccents(NORM(r.vendedor))))];
+  const linhasMes=[...new Set((RECS_ALL||[]).filter(r=>r.ano===ano && r.mes===mes && !ehCanal(r)).map(r=>stripAccents(NORM(r.vendedor))))];
   const out=[], usadas=new Set();
   (CAMP_CFG||[]).filter(c=>c.ano===ano && c.mes===mes).forEach(c=>{ const ls=c.linhas.filter(l=>linhasMes.includes(l)); if(!ls.length) return; ls.forEach(l=>usadas.add(l)); out.push({nome:c.nome, linhas:ls}); });
   linhasMes.filter(l=>!usadas.has(l)).forEach(l=>out.push({nome:l.toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase()), linhas:[l]}));
@@ -3861,7 +3923,7 @@ let VEND_LISTA=null;
 async function renderAcessos(){
   const el=$('#acessosBody'); if(!el || !EH_EQUIPE()) return;
   if(!VEND_LISTA){ el.innerHTML='<p class="desc">Carregando…</p>'; try{ VEND_LISTA=(await api('vendedores')).lista; }catch(e){ el.innerHTML='<p class="desc">Não consegui carregar: '+esc(e.message)+'</p>'; return; } }
-  const linhasDisp=[...new Set((RECS_ALL||[]).filter(r=>r.grupo!==GRUPO3_CANAIS).map(r=>r.vendedor))].sort();
+  const linhasDisp=[...new Set((RECS_ALL||[]).filter(r=>!ehCanal(r)).map(r=>r.vendedor))].sort();
   el.innerHTML=`<div class="tbl-wrap"><table class="rank-table acs"><thead><tr><th>Vendedor</th><th>Usuário</th><th>Linhas da aba Vendas</th><th>Situação</th><th></th></tr></thead><tbody>
     ${VEND_LISTA.map(v=>`<tr data-id="${esc(v.id)}"><td><b>${esc(v.nome)}</b>${v.corr?`<small class="sub"> · corridinha: ${esc(v.corr)}</small>`:''}</td><td><code>${esc(v.id)}</code></td><td>${v.linhas.map(esc).join(' + ')}</td>
       <td>${v.ativo?`<span class="chip-ok">liberado</span>${v.ultimoAcesso?`<small class="sub"> último acesso ${new Date(v.ultimoAcesso).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</small>`:'<small class="sub"> ainda não entrou</small>'}`:'<span class="chip-off">sem acesso</span>'}</td>
@@ -3963,7 +4025,7 @@ function aplicarMetasNasLinhas(recs){
   (recs||[]).forEach(r=>{
     if(r.partes){ r.partes.forEach(p=>{ const v=metaOverrides[metaOverrideKey(r.ano,r.mes,'__all',p.linha)]; p.meta = v>0 ? v : p.metaPlan; });
       const ms=r.partes.filter(p=>p.meta>0); r.meta = ms.length? sum(ms,p=>p.meta) : null; return; }
-    const v = metaOverrides[metaOverrideKey(r.ano,r.mes,'__all',r.vendedor)]; if(v>0) r.meta = v; });
+    const v = metaOverrides[metaOverrideKey(r.ano,r.mes,'__all',META_LINHA[r.vendedor]||r.vendedor)]; if(v>0) r.meta = v; });
   return recs;
 }
 async function migrarMetasLocais(){
@@ -4057,21 +4119,24 @@ iniciarAcesso();
    ===================================================================== */
 /* Grupos de produtos (18/12/2026): Picolés = tudo que é picolé; Sorvetes 420g = todo item com 420g;
    Gelatos, Sorvetes e Sorbets = todo o resto */
-const CAT_PIC='Picolés', CAT_420='Sorvetes 420g', CAT_GEL='Gelatos, Sorvetes e Sorbets';
-const CATS = [CAT_PIC, CAT_420, CAT_GEL];
-const CAT_COR = {[CAT_PIC]:C.orange, [CAT_420]:C.mauve, [CAT_GEL]:C.green};
+const CAT_PIC='Picolés', CAT_420='Sorvetes 420g', CAT_GEL='Gelatos, Sorvetes e Sorbets', CAT_TAX='Taxas e Embalagens';
+const CATS = [CAT_PIC, CAT_420, CAT_GEL, CAT_TAX];
+const CAT_COR = {[CAT_PIC]:C.orange, [CAT_420]:C.mauve, [CAT_GEL]:C.green, [CAT_TAX]:C.neutral};
+/* Taxas e Embalagens (28/12/2026): taxas de entrega, delivery, carrinhos e embalagens (isopor) */
+const RE_TAXAS = /\bTAXA\b|ENTREGA|DELIVERY|CARRINHO|EMBALAG|ISOPOR/;
 function categoria(prod){
   const p = stripAccents(NORM(prod));
+  if(RE_TAXAS.test(p)) return CAT_TAX;
   if(/PICOLE/.test(p)) return CAT_PIC;
   if(/420\s*G|^SORVETE\s+420\b/.test(p)) return CAT_420;
   return CAT_GEL;
 }
-const CANAIS = ['Vendedores','Distribuidores e venda direta','iFood e delivery','Outros','Sem vendedor identificado'];
+const CANAIS = ['Vendedores','Distribuidores','iFood e Venda Direta','Outros','Sem vendedor identificado'];
 function canalDe(v){
   const s = stripAccents(NORM(v));
   if(!s || s==='SEM VENDEDOR' || s==='DOC NAO ENCONTRADO' || s==='SEM CADASTRO' || s.startsWith('#')) return 'Sem vendedor identificado';
-  if(/IFOOD|99 ?FOOD|DELIVERY/.test(s)) return 'iFood e delivery';
-  if(/VENDA DIRETA|DISTRIBUID|^JMJ\b|^JSM\b|RE TORRES/.test(s)) return 'Distribuidores e venda direta';
+  if(DIST_NOMES.includes(s)) return 'Distribuidores';
+  if(/IFOOD|99 ?FOOD|DELIVERY|VENDA DIRETA|DISTRIBUID|^JMJ\b|^JSM\b|RE TORRES/.test(s)) return 'iFood e Venda Direta';
   if(/^(FERNANDA|JACKSON)\b/.test(s)) return 'Outros';
   return 'Vendedores';
 }
@@ -4249,7 +4314,7 @@ function renderCategorias(){
       h+=`<tr><td></td><td>${MARCA_L(mc)}</td>${s.map((x,i)=>`<td class="num">${fmt(x)}${parcial(meses[i],mc)&&x?'*':''}</td>`).join('')}<td class="num">${sh==null?'—':Math.round(sh)+'%'}</td><td class="num"><span class="${cartCls(v)}">${cartPct(v)}</span></td></tr>`; });
   });
   box.innerHTML=h+'</tbody></table>'+(meses.some(m=>parcial(m))? '<p class="desc" style="margin-top:6px">* mês com produtos incompletos: os relatórios de produtos importados não cobrem todas as notas desse mês (ou cobrem em dobro). Para completar, solte na pasta o relatório "Faturamento por Documento com itens" do período.</p>' : '');
-  $('#prodCatDesc').textContent=`${M==='qtde'?'Unidades vendidas':'Faturamento sem imposto (R$)'} por categoria e empresa, mês a mês. O mês mais recente pode estar em andamento. Picolés = todos os picolés; Sorvetes 420g = todo item de 420 g; Gelatos, Sorvetes e Sorbets = todo o resto.`;
+  $('#prodCatDesc').textContent=`${M==='qtde'?'Unidades vendidas':'Faturamento sem imposto (R$)'} por categoria e empresa, mês a mês. O mês mais recente pode estar em andamento. Picolés = todos os picolés; Sorvetes 420g = todo item de 420 g; Gelatos, Sorvetes e Sorbets = os demais produtos; Taxas e Embalagens = taxas de entrega, delivery, carrinhos e embalagens.`;
 }
 
 /* ---------------- ANÁLISE POR CLIENTE (aba Carteira) ---------------- */
@@ -4582,7 +4647,7 @@ function compute(){
   const evolPorAno=anosDisp.map(a=>({ano:a, valores:MESES.map((_,i)=> monthMap[a+'_'+(i+1)] ?? null)}));
 
   // marca (venda direta/ifood) do mes selecionado, respeitando filtro de vendedor
-  const marcaRows=RECS.filter(r=>scopeVendOnly(r)&&r.ano===ano&&r.mes===mes&&r.grupo===GRUPO3_CANAIS);
+  const marcaRows=RECS.filter(r=>scopeVendOnly(r)&&r.ano===ano&&r.mes===mes&&ehCanal(r));
   const marcaAgg={};
   marcaRows.forEach(r=>{ marcaAgg[r.marca]=(marcaAgg[r.marca]||0)+r.venda; });
 
@@ -4602,8 +4667,8 @@ function compute(){
     const diasSet=new Set();
     monthScoped.forEach(r=>{ if(r.dias) r.dias.forEach(d=>diasSet.add(d.dia)); });
     const diasUteisDoMes=[...diasSet].filter(d=>isBizDay(ano,mes,d) && !feriados.includes(d)).sort((a,b)=>a-b);
-    const soVendedores = state.grupo==='__all' && state.vend==='__all';   // canais só aparecem ao escolher o grupo "Outros Canais" ou um vendedor
-    const linhas=monthScoped.filter(r=>r.dias!=null && !(soVendedores && r.grupo===GRUPO3_CANAIS)).map(r=>{
+    const soVendedores = state.grupo==='__all' && state.vend==='__all';   // canais só aparecem ao escolher o grupo "Distribuidores" / "iFood e Venda Direta" ou um vendedor
+    const linhas=monthScoped.filter(r=>r.dias!=null && !(soVendedores && ehCanal(r))).map(r=>{
       const metaEff = getMetaOverride(ano,mes,'__all',r.vendedor) ?? r.meta;
       const metaDia=(metaEff!=null && bizDaysTotal>0)? metaEff/bizDaysTotal : null;
       const porDia={}; r.dias.forEach(d=>{ porDia[d.dia]=d.valor; });
@@ -4635,7 +4700,7 @@ function renderEmpresaNote(k){
     el.innerHTML='A fonte de dados da aba "Vendas '+nome.split(' ')[0]+'" ainda não foi publicada/configurada neste painel — os valores abaixo estão zerados para esse filtro. Veja o passo a passo de configuração com o Pedro.';
   } else {
     el.innerHTML='<b>Atenção:</b> a abertura por empresa para a Equipe Comercial (Grupo 1 e 2) só existe a partir de Outubro/2026 — '+
-      'antes disso, os valores abaixo mostram só o que já era identificável por marca (canal Outros Canais: iFood/distribuidores). '+
+      'antes disso, os valores abaixo mostram só o que já era identificável por marca (Distribuidores e iFood e Venda Direta). '+
       'A Equipe Comercial deste período está fora deste recorte.';
   }
   el.classList.remove('hidden');
@@ -4670,9 +4735,9 @@ function render(){
     '<b>Como ler este painel.</b> Referência: '+mesLabel+'/'+k.ano+
     ' · '+k.weeksElapsed+' de '+k.weeksTotal+' semanas com dados ('+k.bizDaysElapsed+' de '+k.bizDaysTotal+' dias úteis do mês).<br>'+
     '• A projeção de fechamento usa o ritmo por dia útil (seg-sex, contando até ontem — o dado de hoje ainda não foi lançado — e excluindo os feriados que você informar no quadro de projeção), não por semana.<br>'+
-    '• Os gráficos "por grupo" e a marca sempre comparam Grupo 1, Grupo 2 e Outros Canais juntos, independente do filtro de Grupo (que afeta ranking e banner).<br>'+
+    '• Os gráficos "por grupo" e a marca sempre comparam Grupo 1, Grupo 2, Distribuidores e iFood e Venda Direta juntos, independente do filtro de Grupo (que afeta ranking e banner).<br>'+
     '• Atingimento, gap e projeção "com meta" usam apenas quem tem meta definida; o faturamento total inclui todos.<br>'+
-    '• A marca (Naturalle/Selecto) só é identificável no grupo Outros Canais — a Equipe Comercial (Grupo 1 e 2) não tem essa marcação na fonte de dados.<br>'+
+    '• A marca (Naturalle/Selecto) só é identificável em Distribuidores e iFood e Venda Direta — a Equipe Comercial (Grupo 1 e 2) não tem essa marcação na fonte de dados.<br>'+
     '• Comparação Ano a Ano usa até 2 anos anteriores, quando disponíveis nos dados anexados.';
 }
 
@@ -5066,7 +5131,7 @@ function renderConfig(k){
   let html='<table class="cfg-table"><thead><tr><th>Vendedor</th><th>Meta</th></tr></thead><tbody>';
   const itensCfg=[]; nomes.forEach(nome=>{ const r=porVend[nome];
     if(r.partes && r.partes.length) r.partes.forEach(p=>itensCfg.push({rotulo: r.catParte? nome+(r.catParte==='pic'?' (picolé)':'') : nome+(p.linha===vendK(nome)?' · meta picolé':' · meta sorvetes'), vend:p.linha, plan:p.metaPlan}));
-    else itensCfg.push({rotulo:nome, vend:nome, plan:r.meta}); });
+    else itensCfg.push({rotulo:nome, vend:META_LINHA[nome]||nome, plan:r.meta}); });
   itensCfg.forEach(it=>{
     const override = metaOverrideRaw(k.ano,k.mes,'__all',it.vend);
     const daPlanilha = it.plan;
@@ -5119,7 +5184,7 @@ function drawMarca(k){ kill('cMarca');
   const box=document.getElementById('cMarcaBox');
   const entries=Object.entries(k.marcaAgg).filter(([,v])=>v>0);
   if(!entries.length){
-    if(box) box.innerHTML='<div class="na">Sem dados de Outros Canais neste mês/recorte.</div>';
+    if(box) box.innerHTML='<div class="na">Sem dados de Distribuidores ou iFood e Venda Direta neste mês/recorte.</div>';
     return;
   }
   if(box && !document.getElementById('cMarca')) box.innerHTML='<canvas id="cMarca"></canvas>';
