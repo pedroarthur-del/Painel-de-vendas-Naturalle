@@ -173,6 +173,14 @@
   .row2{display:grid; gap:14px; grid-template-columns:1fr 1fr; margin-bottom:14px}
   .row3{display:grid; gap:14px; grid-template-columns:1fr 1fr 1fr; margin-bottom:14px}
   .row4{display:grid; gap:14px; grid-template-columns:repeat(4,minmax(0,1fr)); margin-bottom:14px}
+  .fw-ov{position:fixed; inset:0; z-index:99999; background:radial-gradient(ellipse at 50% 40%, #2e1408, #0a0402 75%); cursor:pointer; animation:fwIn .35s ease both}
+  .fw-ov canvas{position:absolute; inset:0; display:block}
+  .fw-ov .fw-sub{position:absolute; left:0; right:0; bottom:16%; text-align:center; color:#FFE9C2; font:700 clamp(14px,2.2vw,22px)/1.3 "Inter",system-ui,sans-serif; letter-spacing:.3px; opacity:0; transform:translateY(10px); transition:opacity .8s, transform .8s; padding:0 16px}
+  .fw-ov.sub-on .fw-sub{opacity:1; transform:none}
+  .fw-ov .fw-hint{position:absolute; right:16px; bottom:12px; color:rgba(255,233,194,.55); font:600 12px "Inter",system-ui,sans-serif}
+  .fw-ov.sai{animation:fwOut .6s ease both}
+  @keyframes fwIn{from{opacity:0}to{opacity:1}} @keyframes fwOut{to{opacity:0}}
+  .fw-replay{margin-left:8px; border:1px solid var(--line); background:var(--creme); border-radius:999px; padding:3px 10px; font:700 12px inherit; cursor:pointer; color:var(--mauve-d)}
   @media (max-width:1100px){ .row4{grid-template-columns:repeat(2,minmax(0,1fr))} }
   @media (max-width:560px){ .row4{grid-template-columns:minmax(0,1fr)} }
   .panel{background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
@@ -4399,6 +4407,117 @@ function renderCliente(){
   const sc=$('#prodCat'); if(sc) sc.onchange=()=>{ prodUI.cat=sc.value; renderProdutos(); };
 })();
 
+/* ---------- Meta batida: fogos de artifício (30/12/2026) ----------
+   Quando o faturamento do recorte (filtros do topo) passa a meta do mês, rojões sobem, estouram e as faíscas
+   formam "META BATIDA!". Se o mês também for o maior faturamento da história no mesmo recorte, forma ainda
+   "RECORDE DE VENDAS!". Aparece sozinho uma vez por dia por recorte (por navegador); o botão "Comemorar de novo"
+   repete. Clique ou Esc fecha. Com "reduzir movimento" ligado no aparelho, mostra só o letreiro. */
+const FW_CORES=['#FF8A1F','#FFC83D','#FF4D6D','#7CFFB2','#5BC8FF','#C77DFF','#FFFFFF','#FFE08A'];
+function fwRecorde(k, real){
+  const RECS=pickRecs()||[], {grupo,vend}=state;
+  const sc=r=>(grupo==='__all'||r.grupo===grupo)&&(vend==='__all'||r.vendedor===vend);
+  const tot={}; RECS.filter(sc).forEach(r=>{ const c=chronIdx(r.ano,r.mes); if(c<chronIdx(k.ano,k.mes)) tot[c]=(tot[c]||0)+r.venda; });
+  const v=Object.values(tot); return v.length>=3 && real>Math.max(...v);
+}
+function celebrarMeta(k, real, meta, forcar){
+  if(!meta || real<meta) return;
+  const ban=$('#banner'); if(!forcar && (!ban || !ban.offsetParent)) return;
+  const chave='fw_'+k.ano+'_'+k.mes+'_'+state.grupo+'_'+state.vend+'_'+state.empresa, hoje=new Date().toISOString().slice(0,10);
+  if(!forcar){ window.__fwVisto=window.__fwVisto||{}; if(window.__fwVisto[chave]) return; window.__fwVisto[chave]=1;
+    try{ if(localStorage.getItem(chave)===hoje) return; localStorage.setItem(chave,hoje); }catch(e){} }
+  const recorde=fwRecorde(k, real);
+  fogos({linhas: recorde? ['META BATIDA!','RECORDE DE VENDAS!'] : ['META BATIDA!'],
+    sub: `${MESES_L[k.mes-1]}/${k.ano} · ${BRL.format(real)} · ${Math.round(real/meta*100)}% da meta`+(recorde?' · maior mês da história':'')});
+}
+function fogos(op){
+  // na plataforma o painel roda num iframe: os fogos cobrem a janela inteira (mesmo site)
+  const D=(()=>{ try{ if(window.parent!==window && window.parent.document && window.parent.document.body) return window.parent.document; }catch(e){} return document; })();
+  if(D!==document && !D.getElementById('fwCSS')){
+    const css=[...document.querySelectorAll('style')].map(x=>x.textContent).join('\n').split('\n').filter(l=>/\.fw-ov|@keyframes fw/.test(l)).join('\n');
+    const st=D.createElement('style'); st.id='fwCSS'; st.textContent=css; D.head.appendChild(st);
+  }
+  D.querySelectorAll('.fw-ov').forEach(e=>e.remove());
+  const ov=D.createElement('div'); ov.className='fw-ov'; ov.setAttribute('role','dialog'); ov.setAttribute('aria-label',op.linhas.join(' '));
+  ov.innerHTML=`<canvas></canvas><div class="fw-sub">${esc(op.sub||'')}</div><div class="fw-hint">toque para fechar</div>`;
+  D.body.appendChild(ov);
+  const reduz=window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let fim=false, raf=0;
+  const fechar=()=>{ if(fim) return; fim=true; cancelAnimationFrame(raf); ov.classList.add('sai'); setTimeout(()=>ov.remove(),600); D.removeEventListener('keydown',tecla); document.removeEventListener('keydown',tecla); };
+  const tecla=e=>{ if(e.key==='Escape') fechar(); };
+  ov.addEventListener('click',fechar); D.addEventListener('keydown',tecla); document.addEventListener('keydown',tecla);
+  const cv=ov.querySelector('canvas'), ctx=cv.getContext('2d');
+  const dpr=Math.min(2, window.devicePixelRatio||1); let W=0,H=0;
+  const tam=()=>{ W=ov.clientWidth; H=ov.clientHeight; cv.width=W*dpr; cv.height=H*dpr; cv.style.width=W+'px'; cv.style.height=H+'px'; ctx.setTransform(dpr,0,0,dpr,0,0); };
+  tam();
+  // pontos do letreiro
+  const pontos=(()=>{
+    const oc=D.createElement('canvas'), ox=oc.getContext('2d'); oc.width=W; oc.height=H;
+    const n=op.linhas.length, maxW=W*0.9;
+    let fs=Math.min(H*(n>1?0.15:0.22), 170);
+    const fonte=f=>`900 ${f}px "Bricolage Grotesque","Inter",system-ui,sans-serif`;
+    op.linhas.forEach(t=>{ ox.font=fonte(fs); const w=ox.measureText(t).width; if(w>maxW) fs=fs*maxW/w; });
+    ox.fillStyle='#fff'; ox.textAlign='center'; ox.textBaseline='middle';
+    const lh=fs*1.15, y0=H*0.44-(n-1)*lh/2;
+    op.linhas.forEach((t,i)=>{ ox.font=fonte(i===0?fs:fs*0.82); ox.fillText(t, W/2, y0+i*lh); });
+    const passo=Math.max(3, Math.round(fs/22)), d=ox.getImageData(0,0,W,H).data, P=[];
+    for(let y=0;y<H;y+=passo) for(let x=0;x<W;x+=passo) if(d[(y*W+x)*4+3]>128) P.push({x,y,linha: y>y0+lh/2 && n>1 ? 1 : 0});
+    while(P.length>2600) P.splice(Math.floor(Math.random()*P.length),1);
+    return {P, fs, y0, lh};
+  })();
+  if(reduz){
+    ctx.fillStyle='#FFC83D'; pontos.P.forEach(p=>{ ctx.fillRect(p.x,p.y,2.4,2.4); });
+    setTimeout(()=>ov.classList.add('sub-on'),100); setTimeout(fechar,6000); return;
+  }
+  const parts=[], foguetes=[]; let t0=performance.now();
+  const cor=()=>FW_CORES[Math.floor(Math.random()*FW_CORES.length)];
+  const lancar=(x,alvoY,tipo)=>foguetes.push({x, y:H+10, vx:(Math.random()-.5)*1.2, vy:-(Math.sqrt(2*0.16*(H+10-alvoY))), tipo, c:cor()});
+  const estourar=(f)=>{
+    if(f.tipo==='texto'){
+      // as faíscas viram o letreiro
+      const meus=pontos.P.filter((p,i)=>i%2===f.metade);
+      meus.forEach(p=>parts.push({x:f.x, y:f.y, tx:p.x, ty:p.y, c: p.linha? (Math.random()<.5?'#5BC8FF':'#9BE7FF') : (Math.random()<.55?'#FFC83D':(Math.random()<.5?'#FF8A1F':'#FFE9A8')),
+        modo:'alvo', k:0, vel:0.012+Math.random()*0.014, r:1.6+Math.random()*1.1, vida:1}));
+    } else {
+      const n=70+Math.random()*60, c1=f.c, c2=cor(), anel=Math.random()<.3;
+      for(let i=0;i<n;i++){ const a=Math.PI*2*i/n+Math.random()*.2, sp=anel? 4.2 : 1+Math.random()*4.4;
+        parts.push({x:f.x, y:f.y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, c: i%3?c1:c2, modo:'livre', vida:1, dec:0.010+Math.random()*0.012, r:1.4+Math.random()*1.4}); }
+    }
+  };
+  // roteiro (ms): rojões soltos, depois os dois que formam o letreiro, depois mais rojões em volta
+  const roteiro=[]; for(let i=0;i<7;i++) roteiro.push({t:150+i*320, x:W*(0.12+Math.random()*0.76), y:H*(0.15+Math.random()*0.3)});
+  roteiro.push({t:2500, x:W*0.38, y:pontos.y0, tipo:'texto', metade:0}); roteiro.push({t:2650, x:W*0.62, y:pontos.y0+pontos.lh*(op.linhas.length-1), tipo:'texto', metade:1});
+  for(let i=0;i<10;i++) roteiro.push({t:4300+i*420, x: (i%2? W*(0.03+Math.random()*0.2) : W*(0.77+Math.random()*0.2)), y:H*(0.12+Math.random()*0.5)});
+  const SOLTA=8200, FIM=10500;
+  setTimeout(()=>ov.classList.add('sub-on'), 4000);
+  const quadro=(agora)=>{
+    if(fim) return;
+    const t=agora-t0;
+    while(roteiro.length && roteiro[0].t<=t){ const r=roteiro.shift(); lancar(r.x, r.y, r.tipo||'normal'); foguetes[foguetes.length-1].alvoY=r.y; foguetes[foguetes.length-1].metade=r.metade; }
+    // rastro: apaga um pouco a cada quadro (canvas transparente sobre o fundo do overlay, sem deixar "fantasma")
+    ctx.globalCompositeOperation='destination-out'; ctx.fillStyle='rgba(0,0,0,0.24)'; ctx.fillRect(0,0,W,H);
+    ctx.globalCompositeOperation='lighter';
+    for(let i=foguetes.length-1;i>=0;i--){ const f=foguetes[i]; f.x+=f.vx; f.y+=f.vy; f.vy+=0.16;
+      ctx.fillStyle='#FFE9C2'; ctx.beginPath(); ctx.arc(f.x,f.y,2.2,0,7); ctx.fill();
+      parts.push({x:f.x+(Math.random()-.5)*2, y:f.y+4, vx:(Math.random()-.5)*.4, vy:Math.random()*.6, c:'#FFB347', modo:'livre', vida:.7, dec:.04, r:1.1});
+      if(f.vy>=-0.4 || f.y<=f.alvoY){ estourar(f); foguetes.splice(i,1); } }
+    for(let i=parts.length-1;i>=0;i--){ const p=parts[i];
+      if(p.modo==='alvo'){
+        if(t>SOLTA){ p.modo='livre'; p.vx=(Math.random()-.5)*1.5; p.vy=-Math.random()*1.5; p.dec=0.006+Math.random()*0.01; }
+        else { p.k=Math.min(1,p.k+p.vel); const e=1-Math.pow(1-p.k,3); p.x+= (p.tx-p.x)*e*0.35; p.y+=(p.ty-p.y)*e*0.35;
+          const br = p.k>=1 ? 0.75+0.25*Math.sin(t/120+p.tx*0.05+p.ty*0.03) : 1;
+          ctx.globalCompositeOperation='source-over'; ctx.globalAlpha=br; ctx.fillStyle=p.c; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,7); ctx.fill(); ctx.globalCompositeOperation='lighter'; continue; }
+      }
+      p.vy+=0.045; p.vx*=0.985; p.vy*=0.985; p.x+=p.vx; p.y+=p.vy; p.vida-=p.dec;
+      if(p.vida<=0 || p.y>H+20){ parts.splice(i,1); continue; }
+      ctx.globalAlpha=Math.max(0,p.vida); ctx.fillStyle=p.c; ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,7); ctx.fill(); }
+    ctx.globalAlpha=1;
+    if(t>FIM && !parts.length) return fechar();
+    if(t>FIM+2500) return fechar();
+    raf=requestAnimationFrame(quadro);
+  };
+  raf=requestAnimationFrame(quadro);
+}
+
 window.painelIr = nome => { if(TABS.includes(nome)) irParaAba(nome); };
 window.painelSemana = () => { if(RECS_ALL && RECS_ALL.length && BOOT_JA) abrirSemana(); else window.__abrirSemana = true; };
 let BOOT_JA=false;
@@ -4459,15 +4578,17 @@ function statsFor(rowsArr, weeksTotal, weeksElapsed, isOpenMonth, bizDaysElapsed
     nComMeta = 1;
   } else {
     const comMeta=rowsArr.filter(r=>r.meta!=null);
-    realizadoComMeta=sum(comMeta,r=>r.venda);
     meta=sum(comMeta,r=>r.meta);
+    // 30/12/2026: o atingimento compara TODO o faturamento do recorte com a meta (antes só as linhas com meta,
+    // e Distribuidores / iFood e Venda Direta, que não têm meta própria, ficavam de fora: dava 97% com a meta batida)
+    realizadoComMeta = meta>0 ? realizado : 0;
     naMeta=comMeta.filter(r=>r.venda>=r.meta).length;
     nComMeta=comMeta.length;
   }
   const weekly=Array(weeksTotal).fill(0);
   rowsArr.forEach(r=>r.semanas.forEach((v,i)=>{ if(i<weeksTotal) weekly[i]+=v; }));
   const weeklyComMeta=Array(weeksTotal).fill(0);
-  const comMetaRows = metaOverride!=null ? rowsArr : rowsArr.filter(r=>r.meta!=null);
+  const comMetaRows = rowsArr;
   comMetaRows.forEach(r=>r.semanas.forEach((v,i)=>{ if(i<weeksTotal) weeklyComMeta[i]+=v; }));
   // projeção só faz sentido para o mês em andamento; meses já fechados = projeção igual ao realizado
   // (evita distorção quando o histórico antigo tem semanas com dado concentrado numa única coluna)
@@ -4806,9 +4927,11 @@ function renderBanner(k){
       <div><div class="t">Acumulado no ano</div><div class="v num">${cnt(k.accAno,'brl','h-ano')}</div>
         <div class="s">jan a ${mA}/${k.ano}</div></div>
     </div>
-    <div class="h2-foot">${ritmoTxt}${lastMeta.filename? 'Dados de '+esc(lastMeta.filename)+' · '+upd : ''}</div>
+    <div class="h2-foot">${ritmoTxt}${lastMeta.filename? 'Dados de '+esc(lastMeta.filename)+' · '+upd : ''}${meta && real>=meta ? ` <button type="button" class="fw-replay" id="fwReplay">🎆 Comemorar de novo</button>` : ''}</div>
   `;
   animar(el);
+  try{ celebrarMeta(k, real, meta); }catch(e){ console.error('fogos', e); }
+  const rp=$('#fwReplay'); if(rp) rp.onclick=()=>celebrarMeta(k, real, meta, true);
   const inp=$('#metaInput');
   if(inp) inp.onchange=e=>{
     const v=parseMetaInput(e.target.value);
@@ -4934,7 +5057,7 @@ function drawGrupoMeta(k){ kill('cGrupoMeta');
       {label:'Meta',data:meta,backgroundColor:C.mauveL,borderRadius:6,maxBarThickness:46,
         datalabels:{display:v=>v.dataset.data[v.dataIndex]>0,anchor:'end',align:'top',color:C.mauveD,
           font:{weight:'700',size:11},formatter:v=>v>0?money(v):''}},
-      {label:'Realizado (c/ meta)',data:realizado,backgroundColor:C.orange,borderRadius:6,maxBarThickness:46,
+      {label:'Realizado',data:realizado,backgroundColor:C.orange,borderRadius:6,maxBarThickness:46,
         datalabels:{display:true,anchor:'end',align:'top',color:C.orangeD,font:{weight:'700',size:11},
           formatter:v=>v>0? money(v) : 'sem meta'}},
     ]},
@@ -4943,7 +5066,7 @@ function drawGrupoMeta(k){ kill('cGrupoMeta');
         y:{grid:{color:'#F2EBDE'},ticks:{color:C.muted,font:{size:11},callback:BRLk}}},
       plugins:{legend:{display:true,position:'bottom',labels:{color:C.muted,boxWidth:12,font:{size:11},usePointStyle:true}},
         tooltip:{callbacks:{label:c=>{ const g=gs[c.dataIndex];
-          if(c.dataset.label==='Realizado (c/ meta)') return ['Realizado (c/ meta): '+money(g.realizadoComMeta),'Realizado total: '+money(g.realizado)];
+          if(c.dataset.label==='Realizado') return ['Realizado: '+money(g.realizado)];
           return c.dataset.label+': '+money(c.parsed.y); }}}}})});
 }
 
