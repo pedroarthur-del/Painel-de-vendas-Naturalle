@@ -387,12 +387,10 @@
   }
   const SUB_VENDAS = [
     { id: "geral", nome: "Visão geral", aba: "Geral" },
-    { id: "rankings", nome: "Rankings", aba: "Rankings", gestao: true },
+    { id: "rankings", nome: "Ranking de vendedores", aba: "Rankings", gestao: true },
     { id: "carteira", nome: "Carteira de clientes", aba: "Carteira" },
     { id: "produtos", nome: "Produtos", aba: "Produtos" },
-    { id: "arvore", nome: "Representatividade", aba: "Arvore", gestao: true },
-    { id: "campanhas", nome: "Campanhas", aba: "Campanha" },
-    { id: "semana", nome: "Resultado da semana", aba: "Geral", acao: "semana", gestao: true },
+    { id: "campanhas", nome: "Campanhas de venda", aba: "Campanha" },
   ];
   const subVendas = () => { const s = S.sub.vendas; return SUB_VENDAS.some(x => x.id === s && (!x.gestao || !ehVendedor())) ? s : "geral"; };
   function sinc(ok, txt) { const s = $("#sync"); if (!s) return; s.classList.toggle("off", !ok); s.lastElementChild.textContent = txt; }
@@ -444,7 +442,7 @@
       fr.addEventListener("load", () => { let n = 0; const t = setInterval(() => { if (mandar() || ++n > 40) clearInterval(t); }, 150); });
     } else if (!mandar()) { let n = 0; const t = setInterval(() => { if (mandar() || ++n > 40) clearInterval(t); }, 150); }
   }
-  const PAINEL_VER = "20261230a"; // muda a cada versão do painel: o navegador não usa o painel antigo guardado
+  const PAINEL_VER = "20261230b"; // muda a cada versão do painel: o navegador não usa o painel antigo guardado
   const painelUrl = aba => (CFG.painelVendas || "../index.html") + "?embed=1&v=" + PAINEL_VER + "#" + (aba || "Geral");
   async function carregarVendas(forcar) {
     if (!S.token || !veAba("vendas") && !veAba("remuneracao") && !veAba("planejamento")) { if (!S.links) S.vendasErro = S.modo === "cloud" ? (ehAdmin() ? "Conecte os dados de vendas em Configurações → Nuvem." : "") : ""; return; }
